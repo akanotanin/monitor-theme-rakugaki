@@ -862,7 +862,8 @@
 /* 预算卡那两枚明细浮层（「各节点月摊 / 各节点剩余价值」，src/components/Summary.tsx）。
    服务器一多、可计的能到近百台 —— 不限高的话浮层会长出屏幕（demo 站 87 台实测）。
    限高 min(24rem, 60vh)：桌面大约放十几行，手机跟随视口；超高就在浮层里滚，
-   overscroll-contain 防滚到头把页面也带着跑；细滚动条不抢视觉。
+   overscroll-contain 防滚到头把页面也带着跑；滚动条不抢视觉（2026-11-29 起整条改成手绘的，
+   见下面「明细的滚动区与它的手绘滑块」那段）。
    浮层紧贴块底（没有 margin gap）是配合悬停的：指针从块移进浮层的整条路上都还在 Block 里，
    不会触发 pointerleave 把浮层关掉（原来的 6px mt 就会——桌面鼠标根本摸不进浮层）。 */
 /* 预算明细浮层的滚动条（2026-10-15，站长截图报「与手绘纸面不搭」）：
@@ -880,32 +881,149 @@
      · 但 `.detail-scroll` 的滚动条太窄（10px 槽里 3px 描边只剩 4px 拇指），Chromium 的
        `scrollbar-color` 又画不出圆头 —— 所以 Chrome 这一支改用 `scrollbar-width: thin` 并把
        颜色交给标准属性，造型统一由 `scrollbar-color` 说了算，不再指望被丢弃的 ::-webkit-*。
-   判据见 tools/verify_scrollbar.mjs（同一元素两种写法量槽宽与拇指色）。 */
+   判据见 tools/verify_scrollbar.mjs（11-23 那版量的是「同一元素两种写法」的槽宽与拇指色）。
+
+   ★2026-11-29：上面那条「按能力分流」也撤了 —— 站长截图再报「悬浮层的滑动条画风和主题
+   不符，很突兀」：分流之后几乎所有浏览器都退回 UA 自己画的那条圆头直槽（Chromium 的
+   `scrollbar-color` 只收两种颜色、`::-webkit-*` 的造型又被它整段丢弃），形状根本不归主题
+   管，各家各版本的轨道宽还各不相同。要「和主题同一支笔」，只能自己画：原生滚动条整条
+   收起，右缘让出同样的 20px，画一条虚线墨轨 + 一枚歪角小纸片滑块（规则见下面那段，
+   拖拽与滚轮转发在 components/DetailScroll.tsx）。 */
 /* ★2026-10-31 与母主题 jikasei 同步成三段式：外壳只管高度上限，表头与尾巴是固定项，
    只有中间那节 `.detail-scroll` 滚动 —— 一百多台机器滚到底，仍知道自己在看哪张卡的多少台。 */
 .budget-detail,
 .traffic-detail {
   max-height: min(24rem, 60vh);
 }
-.detail-scroll {
+/* 明细的滚动区与它的手绘滑块（2026-11-29）。
+   原生滚动条整条收起，右缘让出来的位置自己画：
+     · `.detail-scroll-wrap`：多包的一层，滚动还是发生在这里面那节（flex 撑满，高度上限
+       仍由浮层管）—— 滑块得画在**滚动区外面**，否则它会跟着内容一起滚走；
+     · `.detail-rail`：一条虚线墨轨，上下各一枚短横收头，像在纸边用铅笔比着量了一段；
+     · `.detail-thumb`：一枚歪角小纸片（1.5px 墨线 + 一点斜纹 + 硬影子），中间两道短横
+       当抓手；悬停/拖动时描边走陶土橙、影子长一截、再歪一点。
+   滚动本身一点没动：滚轮、触屏、键盘、拖滑块都照旧（拖拽逻辑在 DetailScroll.tsx），
+   滑块只是「位置指示 + 把手」，`aria-hidden`，读屏与焦点顺序里不出现。
+
+   ★右缘宽度是**守恒**的：原来 10px 内边距 + 10px 滚动条槽 = 20px。现在 `padding-right: 20px`
+   把这 20px 让给手绘轨道，文字宽度一个像素都不变 —— 15rem 的预算浮层里金额列本来就贴着
+   这条线，宽一格就会把 `≈¥2,803.13` 挤成省略号（verify_summary / measure_budget 都盯着）。
+   判据见 tools/verify_scrollbar.mjs。 */
+.detail-scroll-wrap {
+  position: relative;
+  display: flex;
   min-height: 0;                    /* flex 子项的默认 min-height:auto 会撑破父级上限 */
+  flex-direction: column;
+}
+.detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--stroke) 40%, transparent) transparent;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;            /* 原生滑块不画了，换成下面那条手绘的 */
+  padding-right: 20px;              /* = 原来的 10px 内边距 + 10px 滚动条槽（见上） */
 }
-.detail-scroll::-webkit-scrollbar { width: 10px; }
-.detail-scroll::-webkit-scrollbar-track { background: transparent; }
-.detail-scroll::-webkit-scrollbar-button { display: none; }
-.detail-scroll::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--stroke) 35%, transparent);
-  border: 3px solid transparent;
-  border-radius: 8px;
-  background-clip: padding-box;
+.detail-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* 轨道：13px 宽，上下各留 1px 别顶到纸边。 */
+.detail-rail {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  bottom: 1px;
+  width: 13px;
+  display: flex;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.detail-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--stroke) 55%, transparent); }
-.detail-scroll::-webkit-scrollbar-corner { background: transparent; }
+.detail-rail[data-detail-scrollable] { opacity: 1; visibility: visible; }
+/* 两枚端头短横：把这条虚线「框」成一段手画的比例尺，不是一条没头没尾的灰线。 */
+.detail-rail::before,
+.detail-rail::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--stroke) 30%, transparent);
+}
+.detail-rail::before { top: 0; }
+.detail-rail::after { bottom: 0; }
+/* 虚线墨轨：2px 宽、3.5px 一段。颜色很淡 —— 它只是「这里还有得滚」的底噪，主角是滑块。 */
+.detail-rail-track {
+  align-self: stretch;
+  width: 2px;
+  border-radius: 2px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--stroke) 26%, transparent) 0 3.5px,
+    transparent 3.5px 9px
+  );
+}
+/* 滑块：一枚歪角小纸片。长度与位置由 DetailScroll.tsx 直接写行内样式（每帧变的东西不进 state）。 */
+.detail-thumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  border: 1.5px solid color-mix(in srgb, var(--stroke) 70%, transparent);
+  /* 四角半径故意各不相同（--r-* 那套歪圆角的迷你版），像随手剪的一小条纸。 */
+  border-radius: 4px 10px 5px 9px / 10px 4px 9px 5px;
+  /* 纸片底色往墨色里掺 6%：亮色下比纸面更暖一档、暗色下反而亮一档，两种底色上都立得住。 */
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--paper-warm));
+  background-image: repeating-linear-gradient(
+    -38deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--stroke) 8%, transparent) 4px 5.5px
+  );
+  box-shadow: 1.5px 1px 0 color-mix(in srgb, var(--stroke) 12%, transparent);
+  cursor: grab;
+  rotate: -.8deg;
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+  will-change: transform;
+}
+/* 抓手：两道短横（一个小「≡」的简化），告诉手指这块能拖。
+   用 repeating-gradient 画两笔而不是上下 border：18px 的最短滑块里也留得出中间那道空。 */
+.detail-thumb::before {
+  content: "";
+  width: 6px;
+  height: 9px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--stroke) 62%, transparent) 0 1.5px,
+    transparent 1.5px 4.5px
+  );
+  border-radius: 1px;
+  pointer-events: none;
+}
+.detail-rail:hover .detail-thumb,
+.detail-rail[data-dragging] .detail-thumb {
+  border-color: var(--accent-2);
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--paper-warm));
+}
+.detail-rail[data-dragging] .detail-thumb {
+  cursor: grabbing;
+  rotate: -1.4deg;
+  box-shadow: 2px 1.5px 0 color-mix(in srgb, var(--stroke) 18%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-rail { transition: none; }
+  .detail-thumb { rotate: 0deg; transition: none; }
+  .detail-rail[data-dragging] .detail-thumb { rotate: 0deg; }
+}
+/* 触屏上滑块只当「位置指示」：13px 宽不比手指宽，做成把手反而会拦掉「从纸边划一下」的
+   原生滚动（那一片本来就该能划）。鼠标/触控板照旧能拖 —— 判据见 verify_scrollbar。 */
+@media (pointer: coarse) {
+  .detail-rail { pointer-events: none; }
+}
 /* 「下面还有」的提示（见 components/DetailScroll.tsx）：滚动视口下沿一道渐隐遮罩 ——
    露在边上的那一行淡出去，滚到底（data-detail-more 撤掉）就恢复干净。
    别换成 sticky 渐变条：它会压住最后一行，短名单「刚好装下」时还多出一条灰影。 */

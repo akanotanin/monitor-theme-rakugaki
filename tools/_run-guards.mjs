@@ -26,6 +26,7 @@ const DEFAULT = [
   'verify_many_nodes',
   'verify_appearance',
   'verify_detail_charts',
+  'verify_scrollbar',
   'verify_offline_last',
   'verify_offline_time',
   'verify_summary',
@@ -97,7 +98,7 @@ if (shardArg) {
 
 /** 需要位置参数、且大多要连一个真 hub 后台的那几条：它们**不在**默认批里，
  *  单独点名跑时直接给用法而不是让它抛栈（脚本自己也有守卫，这里只是提前一步说清楚）。
- *  这份表与 DEFAULT 的差集就是「默认批为什么是 35 而不是 41」的答案。 */
+ *  这份表与 DEFAULT 的差集就是「默认批为什么是 36 而不是 42」的答案。 */
 const NEEDS_ARGS = {
   verify_detail_preload: 'node tools/verify_detail_preload.mjs <上游 hub 地址> [节点id] [用例1|2|3]',
   verify_globe_coverage: 'node tools/verify_globe_coverage.mjs [经度步长=5] [纬度步长=5]',
