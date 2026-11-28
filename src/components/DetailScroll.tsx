@@ -29,6 +29,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
  *   都照旧，手绘滑块只是「位置指示 + 拖拽把手」。它 `aria-hidden`，不进读屏与焦点顺序。
  *   滚轮落在滑块上时手动转给滚动区 —— 否则事件冒泡到页面，滚的是背后的卡片列表。
  *
+ *   ★2026-11-29 第二轮（站长拿 KuromiX3 测试站的截图说「还是有些突兀」）：第一版纸片按可见
+ *   比例算长度，7 台的小站里滚动区只比窗口长 10px，纸片几乎顶满整条轨道 —— 一长条淡纸片
+ *   贴在纸边上，比系统滚动条还抢眼。这一版把手压到 34px、收窄到 11px、去掉斜纹，只留墨线
+ *   轮廓 + 两道短横；长度不再随台数铺开（--detail-thumb-max），位置仍按比例走。
+ *   六款变体（短纸片 / 迷你纸片 / 荧光笔 / 三短横 / 铅笔刻度 / 和纸胶带）在 KuromiX3 的
+ *   Chromium 上逐档实机截图比过，最后留「迷你纸片」：它是唯一同时满足「一眼看得出是滚动条」
+ *   与「不抢纸面」的一档（荧光笔会被读成告警色、三短横会被读成汉堡菜单、铅笔刻度太密）。
+ *
  *   `data-detail-rail` / `data-detail-thumb` / `data-detail-scrollable` 是
  *   `tools/verify_scrollbar.mjs` 的锚点（判槽宽为零、拇指比例、拖拽与滚轮都落在这一节上）。
  */
@@ -62,8 +70,13 @@ export function DetailScroll({ children }: { children: ReactNode }) {
     })
     if (!can) return
     // 拇指长度 = 轨道高 × 可见比例；给个 18px 下限，不然一百多台时它会细成一条毛刺。
+    // ★再给一个上限（`.detail-rail` 的 `--detail-thumb-max`，默认 34px）：只有七八台时
+    //   滚动区只比窗口长一点点，按比例算出来的滑块几乎是整条轨道 —— 一大截纸片糊在纸边上，
+    //   比系统滚动条还抢眼（2026-11-29 站长第二次截图，7 台那档正是这个形状）。
+    //   封顶之后滑块回到「把手」的尺度，位置仍按 scrollTop 精确映射（滚到底照样贴底）。
     const railH = rail.clientHeight
-    const len = Math.max(18, Math.round((railH * viewH) / el.scrollHeight))
+    const maxLen = parseFloat(getComputedStyle(rail).getPropertyValue("--detail-thumb-max")) || 34
+    const len = Math.round(Math.max(18, Math.min((railH * viewH) / el.scrollHeight, railH * 0.42, maxLen)))
     const maxTop = Math.max(0, railH - len)
     const top = Math.round((el.scrollTop / room) * maxTop)
     thumb.style.height = `${len}px`

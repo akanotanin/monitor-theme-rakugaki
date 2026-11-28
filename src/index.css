@@ -924,13 +924,21 @@
   padding-right: 20px;              /* = 原来的 10px 内边距 + 10px 滚动条槽（见上） */
 }
 .detail-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
-/* 轨道：13px 宽，上下各留 1px 别顶到纸边。 */
+/* 轨道：11px 宽，上下各留 1px 别顶到纸边。
+   --detail-thumb-max 是滑块的长度上限（由 DetailScroll.tsx 读走）：七八台的小站里滚动区
+   只比窗口长一点点，按比例算出来的滑块会顶满整条轨道、变成一大截纸片 —— 封顶之后它才
+   始终是「一把把手」。
+   ★2026-11-29 第二轮（站长截图再报「还是有些突兀」）：那台测试站只有 7 台、滚动区只比
+   窗口长 10px，滑块几乎顶满整条轨道 —— 一长条淡纸片贴在纸边上，比系统滚动条还抢眼。
+   这一版把把手压到 34px、收窄到 11px、去掉斜纹（斜纹在这种长条上像一块斑马纹），只留
+   一圈墨线 + 两道短横：它现在是一枚贴在纸边的小把手，长度不随台数铺开。 */
 .detail-rail {
+  --detail-thumb-max: 34px;
   position: absolute;
   top: 1px;
   right: 3px;
   bottom: 1px;
-  width: 13px;
+  width: 11px;
   display: flex;
   justify-content: center;
   opacity: 0;
@@ -946,8 +954,8 @@
 .detail-rail::after {
   content: "";
   position: absolute;
-  left: 2px;
-  right: 2px;
+  left: 1px;
+  right: 1px;
   height: 1.5px;
   border-radius: 1px;
   background: color-mix(in srgb, var(--stroke) 30%, transparent);
@@ -965,7 +973,8 @@
     transparent 3.5px 9px
   );
 }
-/* 滑块：一枚歪角小纸片。长度与位置由 DetailScroll.tsx 直接写行内样式（每帧变的东西不进 state）。 */
+/* 滑块：一枚贴在纸边的小把手（歪角、墨线、两道短横）。
+   长度与位置由 DetailScroll.tsx 直接写行内样式（每帧变的东西不进 state）。 */
 .detail-thumb {
   position: absolute;
   left: 0;
@@ -976,17 +985,12 @@
   min-height: 18px;
   border: 1.5px solid color-mix(in srgb, var(--stroke) 70%, transparent);
   /* 四角半径故意各不相同（--r-* 那套歪圆角的迷你版），像随手剪的一小条纸。 */
-  border-radius: 4px 10px 5px 9px / 10px 4px 9px 5px;
-  /* 纸片底色往墨色里掺 6%：亮色下比纸面更暖一档、暗色下反而亮一档，两种底色上都立得住。 */
-  background-color: color-mix(in srgb, var(--foreground) 6%, var(--paper-warm));
-  background-image: repeating-linear-gradient(
-    -38deg,
-    transparent 0 4px,
-    color-mix(in srgb, var(--stroke) 8%, transparent) 4px 5.5px
-  );
-  box-shadow: 1.5px 1px 0 color-mix(in srgb, var(--stroke) 12%, transparent);
+  border-radius: 3px 7px 4px 6px / 6px 3px 7px 4px;
+  /* 纸片底色往墨色里掺 5%：亮色下比纸面更暖一档、暗色下反而亮一档，两种底色上都立得住。 */
+  background-color: color-mix(in srgb, var(--foreground) 5%, var(--paper-warm));
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--stroke) 14%, transparent);
   cursor: grab;
-  rotate: -.8deg;
+  rotate: -.7deg;
   transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
   will-change: transform;
 }
@@ -994,12 +998,12 @@
    用 repeating-gradient 画两笔而不是上下 border：18px 的最短滑块里也留得出中间那道空。 */
 .detail-thumb::before {
   content: "";
-  width: 6px;
-  height: 9px;
+  width: 4.5px;
+  height: 7px;
   background-image: repeating-linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--stroke) 62%, transparent) 0 1.5px,
-    transparent 1.5px 4.5px
+    color-mix(in srgb, var(--stroke) 55%, transparent) 0 1.2px,
+    transparent 1.2px 3.5px
   );
   border-radius: 1px;
   pointer-events: none;

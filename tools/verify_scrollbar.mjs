@@ -2,11 +2,13 @@
 //
 // 用法：node tools/verify_scrollbar.mjs
 //   只跑本机：起静态服务器伺服 dist/ + 桩 /api/*。**不接 baseUrl** —— 判据要固定台数
-//   （28 台才滚得起来、4 台刚好装得下），真 hub 上有几台不由这条护栏说了算。
+//   （28 台才滚得起来、7 台是站长截图那档「只长一点点」、4 台刚好装得下），真 hub 上有几台
+//   不由这条护栏说了算。
 //
 // 判据分四类：
 //   ① 原生滚动条确实收起了：scrollbar-width: none、槽宽 0 —— 不是「画得淡」，是不画；
-//   ② 手绘轨道的几何跟滚动位置对得上：只在能滚时出现、拇指长度=可见比例、贴顶/贴底，
+//   ② 手绘轨道的几何跟滚动位置对得上：只在能滚时出现、拇指是固定尺度的小把手（见
+//      --detail-thumb-max，2026-11-29 第二轮：七八台时按比例算会顶满整条轨道）、贴顶/贴底，
 //      滚到底时渐隐遮罩同时收起（两者是同一个滚动区上的两种提示，不能一个在说「还有」、
 //      另一个已经到底）；
 //   ③ 不挡字：金额列右沿离轨道左沿还有 2px 以上，且滚动区的右内边距锁在 20px
@@ -186,6 +188,7 @@ const GEO = (title) => js(`(() => {
   return JSON.stringify({
     pop: r(pop), sc: r(sc), rail: r(rail), thumb: r(thumb),
     railVisible: rail ? getComputedStyle(rail).visibility : null,
+    thumbMax: rail ? (parseFloat(getComputedStyle(rail).getPropertyValue("--detail-thumb-max")) || 0) : 0,
     railHiddenToSR: rail ? rail.getAttribute('aria-hidden') : null,
     railTabIndex: rail ? rail.tabIndex : null,
     scrollableAttr: rail ? rail.hasAttribute('data-detail-scrollable') : null,
@@ -245,9 +248,11 @@ check('轨道是装饰：aria-hidden、不进 Tab 顺序',
   g?.railHiddenToSR === 'true' && g?.railTabIndex === -1 && g?.scTabIndex === 0,
   `aria-hidden=${g?.railHiddenToSR} tabIndex=${g?.railTabIndex} / 滚动区 tabIndex=${g?.scTabIndex}`)
 
-const wantLen = g ? Math.max(18, (g.rail.h * g.clientH) / g.scrollH) : 0
-check('拇指长度 = 可见比例（±3px）', !!g && Math.abs(g.thumb.h - wantLen) <= 3,
-  `拇指 ${g?.thumb.h}px，应约 ${wantLen.toFixed(1)}px`)
+const wantLen = g ? Math.max(18, Math.min((g.rail.h * g.clientH) / g.scrollH, g.rail.h * 0.42, g.thumbMax)) : 0
+check('拇指长度 = 可见比例的封顶值（±2px）', !!g && Math.abs(g.thumb.h - wantLen) <= 2,
+  `拇指 ${g?.thumb.h}px，应约 ${wantLen.toFixed(1)}px（上限 ${g?.thumbMax}px）`)
+check('拇指不再铺满轨道（≤ 轨道的 20%）', !!g && g.thumb.h <= g.rail.h * 0.2,
+  `拇指 ${g?.thumb.h}px / 轨道 ${g?.rail.h}px`)
 check('滑块贴顶（scrollTop=0）', !!g && Math.abs(g.thumb.y - g.rail.y) <= 1,
   `thumb.top=${g?.thumb.y} rail.top=${g?.rail.y}`)
 check('金额列不压到轨道下（字右沿 < 轨道左沿）', !!g && g.textRight <= g.rail.x - 2,
@@ -318,9 +323,9 @@ check('今日流量浮层也开了', await openPop('今日流量'))
 const t = await geoOf('今日流量')
 check('今日流量：同样有手绘轨道、同样收起原生槽', t?.railVisible === 'visible' && t?.gutter === 0,
   `visibility=${t?.railVisible} 槽宽=${t?.gutter}`)
-const wantTraffic = t ? Math.max(18, (t.rail.h * t.clientH) / t.scrollH) : 0
-check('今日流量：拇指长度同样按可见比例（±3px）', !!t && Math.abs(t.thumb.h - wantTraffic) <= 3,
-  `拇指 ${t?.thumb.h}px，应约 ${wantTraffic.toFixed(1)}px`)
+const wantTraffic = t ? Math.max(18, Math.min((t.rail.h * t.clientH) / t.scrollH, t.rail.h * 0.42, t.thumbMax)) : 0
+check('今日流量：拇指同样按封顶规则（±2px）', !!t && Math.abs(t.thumb.h - wantTraffic) <= 2,
+  `拇指 ${t?.thumb.h}px，应约 ${wantTraffic.toFixed(1)}px（上限 ${t?.thumbMax}px）`)
 
 /* --------------------------------------------------------------- 三、暗色 */
 
@@ -331,7 +336,26 @@ check('暗色：轨道与滑块都在', dk?.railVisible === 'visible' && dk?.scr
 check('暗色：滑块描边对纸底 ≥ 3:1', (dk?.thumbContrast ?? 0) >= 3, `对比度 ${dk?.thumbContrast}:1`)
 await shot('scrollbar-dark')
 
-/* ------------------------------------------- 四、内容装得下（4 台）：不该画轨道 */
+/* ------------------------------ 四、7 台那档（站长截图那台测试站）：把手不许铺满轨道 */
+
+await fetch(`http://127.0.0.1:${PORT}/__count/7`)
+await boot(false)
+check('7 台：浮层开得出来', await openPop('今日流量'))
+const seven = await geoOf('今日流量')
+check('7 台：复现「只比窗口长一点点」那档', !!seven && seven.scrollH > seven.clientH && seven.scrollH - seven.clientH <= 40,
+  `scrollH=${seven?.scrollH} / clientH=${seven?.clientH}`)
+check('7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 15%）',
+  !!seven && seven.thumb.h <= seven.thumbMax + 1 && seven.thumb.h <= seven.rail.h * 0.15,
+  `拇指 ${seven?.thumb.h}px（上限 ${seven?.thumbMax}px）/ 轨道 ${seven?.rail.h}px`)
+await js(`(() => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = sc.scrollHeight })()`)
+await frame(); await frame()
+const sevenEnd = await geoOf('今日流量')
+check('7 台：滚到底把手贴底（封顶不许够不着底）',
+  !!sevenEnd && Math.abs(sevenEnd.thumb.bottom - sevenEnd.rail.bottom) <= 2,
+  `thumb.bottom=${sevenEnd?.thumb.bottom} rail.bottom=${sevenEnd?.rail.bottom}`)
+await shot('scrollbar-seven')
+
+/* ------------------------------------------- 五、内容装得下（4 台）：不该画轨道 */
 
 await fetch(`http://127.0.0.1:${PORT}/__count/4`)
 await boot(false)
