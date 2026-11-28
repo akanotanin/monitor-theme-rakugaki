@@ -34,8 +34,9 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
  *   贴在纸边上，比系统滚动条还抢眼。这一版把手压到 34px、收窄到 11px、去掉斜纹，只留墨线
  *   轮廓 + 两道短横；长度不再随台数铺开（--detail-thumb-max），位置仍按比例走。
  *   六款变体（短纸片 / 迷你纸片 / 荧光笔 / 三短横 / 铅笔刻度 / 和纸胶带）在 KuromiX3 的
- *   Chromium 上逐档实机截图比过，最后留「迷你纸片」：它是唯一同时满足「一眼看得出是滚动条」
- *   与「不抢纸面」的一档（荧光笔会被读成告警色、三短横会被读成汉堡菜单、铅笔刻度太密）。
+ *   Chromium 上逐档实机截图比过、先上的是「迷你纸片」（荧光笔会被读成告警色、三短横会被
+ *   读成汉堡菜单、铅笔刻度太密）。★2026-11-29 定稿：站长在三款里选了「和纸胶带」的含蓄版 ——
+ *   同一套滚动/映射逻辑，只把滑块换成一截撕边和纸胶带（14px、收在纸面内侧、撕口 2px）。
  *
  *   `data-detail-rail` / `data-detail-thumb` / `data-detail-scrollable` 是
  *   `tools/verify_scrollbar.mjs` 的锚点（判槽宽为零、拇指比例、拖拽与滚轮都落在这一节上）。

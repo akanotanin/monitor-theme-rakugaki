@@ -924,21 +924,21 @@
   padding-right: 20px;              /* = 原来的 10px 内边距 + 10px 滚动条槽（见上） */
 }
 .detail-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
-/* 轨道：11px 宽，上下各留 1px 别顶到纸边。
+/* 轨道：14px 宽，整段落在纸面内侧（right: 1px，不压墨线边）。
    --detail-thumb-max 是滑块的长度上限（由 DetailScroll.tsx 读走）：七八台的小站里滚动区
-   只比窗口长一点点，按比例算出来的滑块会顶满整条轨道、变成一大截纸片 —— 封顶之后它才
-   始终是「一把把手」。
-   ★2026-11-29 第二轮（站长截图再报「还是有些突兀」）：那台测试站只有 7 台、滚动区只比
-   窗口长 10px，滑块几乎顶满整条轨道 —— 一长条淡纸片贴在纸边上，比系统滚动条还抢眼。
-   这一版把把手压到 34px、收窄到 11px、去掉斜纹（斜纹在这种长条上像一块斑马纹），只留
-   一圈墨线 + 两道短横：它现在是一枚贴在纸边的小把手，长度不随台数铺开。 */
+   只比窗口长一点点，按比例算出来的滑块会顶满整条轨道 —— 封顶之后它才始终是「一截胶带」。
+   ★2026-11-29 第三轮（站长点名要看看「和纸胶带」）：滑块换成一截撕边和纸胶带。
+   ★2026-11-29 定稿（站长在三款候选「迷你纸片 / 荧光笔 / 和纸胶带」里挑了这一版）：
+   早先 18px、压住纸边、撕口 3.5px 的那版实机上偏「显眼的一块」，于是收进纸面里 ——
+   14px、right: 1px（离墨线边还有 1px）、撕口收到 2px、颜色只比纸暖一档、白纹和影子都
+   压淡、旋转 -.6°、悬停只微微透一点陶土色。胶带还在，但退成了纸面上的「一小段压痕」。 */
 .detail-rail {
-  --detail-thumb-max: 34px;
+  --detail-thumb-max: 46px;
   position: absolute;
-  top: 1px;
-  right: 3px;
-  bottom: 1px;
-  width: 11px;
+  top: 3px;
+  right: 1px;
+  bottom: 3px;
+  width: 14px;
   display: flex;
   justify-content: center;
   opacity: 0;
@@ -949,75 +949,89 @@
   -webkit-user-select: none;
 }
 .detail-rail[data-detail-scrollable] { opacity: 1; visibility: visible; }
-/* 两枚端头短横：把这条虚线「框」成一段手画的比例尺，不是一条没头没尾的灰线。 */
+/* 两枚端头短横：把虚线「框」成一段手画的比例尺。压到 16%。 */
 .detail-rail::before,
 .detail-rail::after {
   content: "";
   position: absolute;
-  left: 1px;
-  right: 1px;
+  left: 3px;
+  right: 3px;
   height: 1.5px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--stroke) 30%, transparent);
+  background: color-mix(in srgb, var(--stroke) 16%, transparent);
 }
 .detail-rail::before { top: 0; }
 .detail-rail::after { bottom: 0; }
-/* 虚线墨轨：2px 宽、3.5px 一段。颜色很淡 —— 它只是「这里还有得滚」的底噪，主角是滑块。 */
+/* 虚线墨轨：1.5px 宽、3px 一段，压得很淡 —— 胶带底下露出来的那截才是「还能滚多远」。 */
 .detail-rail-track {
   align-self: stretch;
-  width: 2px;
-  border-radius: 2px;
+  width: 1.5px;
+  border-radius: 1px;
   background-image: repeating-linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--stroke) 26%, transparent) 0 3.5px,
-    transparent 3.5px 9px
+    color-mix(in srgb, var(--stroke) 18%, transparent) 0 3px,
+    transparent 3px 7.5px
   );
 }
-/* 滑块：一枚贴在纸边的小把手（歪角、墨线、两道短横）。
-   长度与位置由 DetailScroll.tsx 直接写行内样式（每帧变的东西不进 state）。 */
+/* 滑块：一截撕边和纸胶带（含蓄版：更窄、更淡、更直）。长度与位置由 DetailScroll.tsx 写行内样式。 */
 .detail-thumb {
   position: absolute;
   left: 0;
   right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 18px;
-  border: 1.5px solid color-mix(in srgb, var(--stroke) 70%, transparent);
-  /* 四角半径故意各不相同（--r-* 那套歪圆角的迷你版），像随手剪的一小条纸。 */
-  border-radius: 3px 7px 4px 6px / 6px 3px 7px 4px;
-  /* 纸片底色往墨色里掺 5%：亮色下比纸面更暖一档、暗色下反而亮一档，两种底色上都立得住。 */
-  background-color: color-mix(in srgb, var(--foreground) 5%, var(--paper-warm));
-  box-shadow: 1px 1px 0 color-mix(in srgb, var(--stroke) 14%, transparent);
+  min-height: 22px;
+  border: 0;
+  border-radius: 0;
+  /* 只比纸面暖一档：--tape 本身是半透明的暖米色，掺一点点黄油色就够，不再往饱和里推。 */
+  background-color: color-mix(in srgb, var(--tape) 86%, var(--fill-butter));
+  background-image:
+    repeating-linear-gradient(-46deg,
+      transparent 0 4.5px,
+      rgba(255, 255, 255, .18) 4.5px 5.5px),
+    linear-gradient(to right,
+      rgba(20, 20, 19, .06) 0,
+      transparent 18%,
+      transparent 84%,
+      rgba(20, 20, 19, .05) 100%);
   cursor: grab;
-  rotate: -.7deg;
-  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
+  rotate: -.6deg;
+  transition: background-color .15s ease, filter .15s ease;
   will-change: transform;
-}
-/* 抓手：两道短横（一个小「≡」的简化），告诉手指这块能拖。
-   用 repeating-gradient 画两笔而不是上下 border：18px 的最短滑块里也留得出中间那道空。 */
-.detail-thumb::before {
-  content: "";
-  width: 4.5px;
-  height: 7px;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--stroke) 55%, transparent) 0 1.2px,
-    transparent 1.2px 3.5px
+  /* 撕口只留 2px：看得出是撕下来的，但不是一条锯边。 */
+  clip-path: polygon(
+    0 2px, 18% .5px, 38% 1.8px, 60% .2px, 82% 1.4px, 100% 2px,
+    100% calc(100% - 1.8px), 80% calc(100% - .4px), 58% calc(100% - 2px),
+    36% calc(100% - .5px), 16% calc(100% - 1.6px), 0 calc(100% - 1.8px)
   );
-  border-radius: 1px;
-  pointer-events: none;
+  filter: drop-shadow(0 1px 0 rgba(20, 20, 19, .08));
 }
+/* 和纸胶带没有「抓手」：两端的撕口已经说明了它的边界。 */
+.detail-thumb::before { content: none; }
 .detail-rail:hover .detail-thumb,
 .detail-rail[data-dragging] .detail-thumb {
-  border-color: var(--accent-2);
-  background-color: color-mix(in srgb, var(--accent) 9%, var(--paper-warm));
+  background-color: color-mix(in srgb, var(--tape) 74%, var(--accent));
+  filter: drop-shadow(0 1px 0 rgba(20, 20, 19, .12));
 }
 .detail-rail[data-dragging] .detail-thumb {
   cursor: grabbing;
-  rotate: -1.4deg;
-  box-shadow: 2px 1.5px 0 color-mix(in srgb, var(--stroke) 18%, transparent);
+  rotate: -1.2deg;
+  filter: drop-shadow(0 1.5px 0 rgba(20, 20, 19, .14));
 }
+/* 暗色：深纸上要让它还是「暖胶带」——多掺一点黄油色，白纹压淡。 */
+html.dark .detail-thumb {
+  background-color: color-mix(in srgb, var(--tape) 58%, var(--fill-butter));
+  background-image:
+    repeating-linear-gradient(-46deg,
+      transparent 0 4.5px,
+      rgba(255, 255, 255, .10) 4.5px 5.5px),
+    linear-gradient(to right,
+      rgba(0, 0, 0, .20) 0,
+      transparent 18%,
+      transparent 84%,
+      rgba(0, 0, 0, .16) 100%);
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .26));
+}
+
+
 @media (prefers-reduced-motion: reduce) {
   .detail-rail { transition: none; }
   .detail-thumb { rotate: 0deg; transition: none; }

@@ -180,7 +180,8 @@ const GEO = (title) => js(`(() => {
   // 颜色一律读成 sRGB：color-mix() 在计算样式里序列化成 oklab()，字符串比不得，交给浏览器算。
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  const toRGB = (color) => { ctx.globalAlpha = 1; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3) }
+  const toRGBOn = (color, bg) => { ctx.globalAlpha = 1; ctx.fillStyle = bg; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3) }
+  const toRGB = (color) => toRGBOn(color, '#fff')
   const r = (el) => { if (!el) return null; const g = el.getBoundingClientRect(); return { x: +g.left.toFixed(1), y: +g.top.toFixed(1), w: +g.width.toFixed(1), h: +g.height.toFixed(1), right: +g.right.toFixed(1), bottom: +g.bottom.toFixed(1) } }
   const rows = [...pop.querySelectorAll('[data-budget-row], [data-traffic-row]')]
   // 「字的最右沿」：取行里最后一个单元格的盒右沿（金额/读数那一列就是它）。
@@ -201,18 +202,16 @@ const GEO = (title) => js(`(() => {
     more: sc.hasAttribute('data-detail-more'),
     scTabIndex: sc.tabIndex,
     textRight: +textRight.toFixed(1),
-    thumbBorder: thumb ? getComputedStyle(thumb).borderTopColor : null,
+    thumbBgRGB: thumb ? toRGBOn(getComputedStyle(thumb).backgroundColor, getComputedStyle(pop).backgroundColor) : null,
     thumbBorderRGB: thumb ? toRGB(getComputedStyle(thumb).borderTopColor) : null,
     accent2RGB: (() => { const p = document.createElement('span'); p.style.color = 'var(--accent-2)'; document.body.appendChild(p); const c = toRGB(getComputedStyle(p).color); p.remove(); return c })(),
-    thumbContrast: (() => {
+    // 滑块「合成到底色上」之后与底色的亮度差（0-255）：胶带是半透明的，用亮度差判它看得见。
+    thumbLumDiff: (() => {
       if (!thumb) return null
-      const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]) }
-      const under = getComputedStyle(pop).backgroundColor
-      ctx.globalAlpha = 1; ctx.fillStyle = under; ctx.fillRect(0, 0, 1, 1)
-      const bg = Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
-      const fg = toRGB(getComputedStyle(thumb).borderTopColor)
-      const a = lum(fg), c = lum(bg)
-      return Math.round(((Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05)) * 100) / 100
+      const lum = (c) => Math.round((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]))
+      const bg = toRGBOn('transparent', getComputedStyle(pop).backgroundColor)
+      const fg = toRGBOn(getComputedStyle(thumb).backgroundColor, getComputedStyle(pop).backgroundColor)
+      return Math.abs(lum(fg) - lum(bg))
     })(),
     pageY: Math.round(window.scrollY),
   })
@@ -263,9 +262,9 @@ check('金额列不压到轨道下（字右沿 < 轨道左沿）', !!g && g.text
 await mouse('mouseMoved', g.thumb.x + g.thumb.w / 2, g.thumb.y + Math.min(g.thumb.h / 2, 40))
 await sleep(300)                                  // 描边的 transition 是 .15s，等它走完再量颜色
 const hover = await geoOf('月度预算')
-const sameRGB = (a, b) => Array.isArray(a) && Array.isArray(b) && a.every((v, i) => Math.abs(v - b[i]) <= 2)
-check('悬停滑轨：描边变成陶土橙', sameRGB(hover?.thumbBorderRGB, hover?.accent2RGB),
-  `悬停描边 rgb(${hover?.thumbBorderRGB}) / accent-2 rgb(${hover?.accent2RGB})`)
+const diffRGB = (a, b) => (Array.isArray(a) && Array.isArray(b)) ? a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) : 0
+check('悬停滑轨：滑块颜色有可见反馈', diffRGB(hover?.thumbBgRGB, g?.thumbBgRGB) >= 18,
+  `常态 rgb(${g?.thumbBgRGB}) → 悬停 rgb(${hover?.thumbBgRGB})`)
 
 // 拖拽：按住滑块往下拖 40px → 滚动区跟着走、页面不动
 const startTop = g.scrollTop
@@ -333,7 +332,7 @@ await boot(true)
 check('暗色：浮层开得出来', await openPop('月度预算'))
 const dk = await geoOf('月度预算')
 check('暗色：轨道与滑块都在', dk?.railVisible === 'visible' && dk?.scrollbarWidth === 'none', `visibility=${dk?.railVisible}`)
-check('暗色：滑块描边对纸底 ≥ 3:1', (dk?.thumbContrast ?? 0) >= 3, `对比度 ${dk?.thumbContrast}:1`)
+check('暗色：滑块在深纸上分得出来（亮度差 ≥ 4）', (dk?.thumbLumDiff ?? 0) >= 4, `亮度差 ${dk?.thumbLumDiff}/255`)
 await shot('scrollbar-dark')
 
 /* ------------------------------ 四、7 台那档（站长截图那台测试站）：把手不许铺满轨道 */
@@ -344,8 +343,8 @@ check('7 台：浮层开得出来', await openPop('今日流量'))
 const seven = await geoOf('今日流量')
 check('7 台：复现「只比窗口长一点点」那档', !!seven && seven.scrollH > seven.clientH && seven.scrollH - seven.clientH <= 40,
   `scrollH=${seven?.scrollH} / clientH=${seven?.clientH}`)
-check('7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 15%）',
-  !!seven && seven.thumb.h <= seven.thumbMax + 1 && seven.thumb.h <= seven.rail.h * 0.15,
+check('7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 20%）',
+  !!seven && seven.thumb.h <= seven.thumbMax + 1 && seven.thumb.h <= seven.rail.h * 0.20,
   `拇指 ${seven?.thumb.h}px（上限 ${seven?.thumbMax}px）/ 轨道 ${seven?.rail.h}px`)
 await js(`(() => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = sc.scrollHeight })()`)
 await frame(); await frame()
