@@ -1,28 +1,39 @@
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
 
-const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)), UNITS.length - 1)
+const unitOf = (n: number, base = 1024) => Math.min(Math.floor(Math.log(n) / Math.log(base)), UNITS.length - 1)
+
+/**
+ * How the node's provider counts a GB (the hub's `traffic_base`, hub 1.6.0+):
+ * 1000 for one counting in thousands, else 1024, which is also what a hub
+ * predating the field means. Only the node's own traffic is written in it;
+ * rates, memory and disk, and totals across nodes stay 1024-based.
+ */
+export const baseOf = (node: { traffic_base?: number }) => (node.traffic_base === 1000 ? 1000 : 1024)
 
 /**
  * 1024-based, as VPS dashboards and `df` report bytes, but labelled MB/GB the way
  * `df -h` and hosting plans write them: no plan is sold as "1000 GiB", and the two
- * extra letters push the memory and traffic lines past their column.
+ * extra letters push the memory and traffic lines past their column. `base` 1000
+ * writes a node's traffic the way a provider counting in thousands does (`baseOf`).
  *
  * Three significant digits by default. Two decimals throughout would end the
  * card's lines in an ellipsis on a four-column grid; a pair sharing a unit
  * recovers them through pair() below.
  */
-export function bytes(n: number, digits?: number): string {
+export function bytes(n: number, digits?: number, base = 1024): string {
   // `< 1` rather than `< 0`: a fraction of a byte puts `unitOf` at -1 and prints
   // "512 undefined".
   if (!n || n < 1) return "0 B"
-  let i = unitOf(n)
-  let v = n / 1024 ** i
+  const b = base === 1000 ? 1000 : 1024
+  let i = unitOf(n, b)
+  let v = n / b ** i
   const places = () => (i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))
   // 四舍五入顶到 1024 时进位（1023.6 B → 「1024 B」、1048575 B → 「1024 KB」都是坏数）。
   // rate() 早就有这条，bytes / axisBytes 是 2026-11-06 与 jikasei 同轮补的。
-  if (Number(v.toFixed(places())) >= 1024 && i < UNITS.length - 1) {
+  // 千进制（base=1000，hub 1.6.0 的 traffic_base）同一条：顶到 1000 就升一档。
+  if (Number(v.toFixed(places())) >= b && i < UNITS.length - 1) {
     i += 1
-    v = n / 1024 ** i
+    v = n / b ** i
   }
   return `${v.toFixed(places())} ${UNITS[i]}`
 }
@@ -37,18 +48,21 @@ export function bytes(n: number, digits?: number): string {
  * 时要升一档，否则会印出「1024 / 1024 B」那种数值与单位对不上的坏数。另外 `unitOf` 对
  * <1 的值会给 -1（`Math.log(0.5)/Math.log(1024)` 向下取整），`UNITS[-1]` 是 undefined
  * —— 早先 `pair(0.5, 0.9)` 印的是「512.00 / 921.60 undefined」。
+ *
+ * `base` 与 `bytes()` 同一个入口：节点自己的流量按商家进制（`baseOf`）写，其余一律 1024。
  */
-export function pair(used: number, total: number): string {
-  const unit = used > 0 && total > 0 && unitOf(used) === unitOf(total) ? unitOf(total) : -1
+export function pair(used: number, total: number, base = 1024): string {
+  const b = base === 1000 ? 1000 : 1024
+  const unit = used > 0 && total > 0 && unitOf(used, b) === unitOf(total, b) ? unitOf(total, b) : -1
   if (unit >= 0) {
-    const f = (n: number, power: number) => (n / 1024 ** power).toFixed(power === 0 ? 0 : 2)
-    if (Number(f(total, unit)) >= 1024 && unit < UNITS.length - 1) {
+    const f = (n: number, power: number) => (n / b ** power).toFixed(power === 0 ? 0 : 2)
+    if (Number(f(total, unit)) >= b && unit < UNITS.length - 1) {
       const next = unit + 1
       return `${f(used, next)} / ${f(total, next)} ${UNITS[next]}`
     }
     return `${f(used, unit)} / ${f(total, unit)} ${UNITS[unit]}`
   }
-  return `${bytes(used)} / ${bytes(total)}`
+  return `${bytes(used, undefined, b)} / ${bytes(total, undefined, b)}`
 }
 
 /**

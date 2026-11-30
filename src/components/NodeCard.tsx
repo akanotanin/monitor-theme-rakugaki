@@ -9,7 +9,7 @@ import { LatencyPanel } from "@/components/Latency"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
-import { FOREVER, bytes, cycleName, daysUntil, money, pair, percent, rate, uptime } from "@/lib/format"
+import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
 
@@ -197,9 +197,12 @@ function Stat({ icon: Icon, children, wrap }: {
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
 function trafficFoot(node: Node) {
+  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才和商家后台对得上；
+  // 百分比与进度条不受影响（额度字节本身已是商家算法换算过的）。
+  const base = baseOf(node)
   return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} / ${FOREVER}`
+    ? pair(monthUsage(node), node.traffic_limit, base)
+    : `${bytes(monthUsage(node), undefined, base)} / ${FOREVER}`
 }
 
 /**
@@ -276,7 +279,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   const netRow = (
     <div data-net="row" className="tnum mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t-[1.5px] border-dashed border-line-strong pt-4 text-xs">
       <span className="truncate">{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
-      <span className="truncate text-muted-foreground">{`↓ ${bytes(node.total_rx)} ↑ ${bytes(node.total_tx)}`}</span>
+      <span className="truncate text-muted-foreground">{`↓ ${bytes(node.total_rx, undefined, baseOf(node))} ↑ ${bytes(node.total_tx, undefined, baseOf(node))}`}</span>
     </div>
   )
 
@@ -291,8 +294,8 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
       <span>
         <span className="text-muted-foreground">↑</span> {m ? rate(m.net_tx) : "—"}
       </span>
-      <span className="text-muted-foreground">↓ {bytes(node.total_rx)}</span>
-      <span className="text-muted-foreground">↑ {bytes(node.total_tx)}</span>
+      <span className="text-muted-foreground">↓ {bytes(node.total_rx, undefined, baseOf(node))}</span>
+      <span className="text-muted-foreground">↑ {bytes(node.total_tx, undefined, baseOf(node))}</span>
     </div>
   )
 
@@ -440,8 +443,8 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
                   <Stat icon={ArrowUp}>{m ? rate(m.net_tx) : "—"}</Stat>
                 </InfoBox>
                 <InfoBox data-stat="total">
-                  <Stat icon={ArrowDown}>{bytes(node.total_rx)}</Stat>
-                  <Stat icon={ArrowUp}>{bytes(node.total_tx)}</Stat>
+                  <Stat icon={ArrowDown}>{bytes(node.total_rx, undefined, baseOf(node))}</Stat>
+                  <Stat icon={ArrowUp}>{bytes(node.total_tx, undefined, baseOf(node))}</Stat>
                 </InfoBox>
                 <InfoBox data-stat="expiry">
                   <Stat icon={CalendarClock} wrap><ExpiryReading node={node} /></Stat>

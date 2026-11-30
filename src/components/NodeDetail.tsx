@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Country, cycleText, deployed, expiryText, offlineSeconds, priceText, RemarkChips } from "@/components/NodeCard"
 import { api, type Node } from "@/lib/api"
 import {
-  axisBytes, axisTop, bytes, despike, cpuName, osName, rate, uptime,
+  axisBytes, axisTop, baseOf, bytes, despike, cpuName, osName, rate, uptime,
 } from "@/lib/format"
 import { hasDetailRemarks, remarkChips } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
@@ -434,7 +434,8 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
         />
         <Fact label="内存 / 硬盘" value={`${bytes(node.mem_total)} / ${bytes(node.disk_total)}`} />
-        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}`} />
+        {/* 今日流量同样是**这台机器自己的流量**，按商家进制写（hub 1.6.0 的 `traffic_base`）。 */}
+        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx, undefined, baseOf(node))} · ↑ ${bytes(node.day_tx, undefined, baseOf(node))}`} />
         {/* 「在线时间」取代了原先标题行上那枚状态徽章。 */}
         <Fact label="在线时间" value={onlineFor(node)} />
         {/* 计费与到期（2026-10-14 站长要求回到详情页）：经典/延迟两档的 ⓘ 悬浮层退役后，
