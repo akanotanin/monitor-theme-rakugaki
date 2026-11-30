@@ -2,9 +2,9 @@
 // 极简探针的主题包结构：hub 只做静态文件伺服，dist/ 就是整站。
 //
 // 用法：npm run package（先 build 再打包）
-import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { listArchive, packDirectory } from './lib/pack.mjs'
 
 const meta = JSON.parse(readFileSync('theme.json', 'utf8'))
 if (!/^[A-Za-z0-9_-]+$/.test(meta.short || '')) throw new Error(`theme.json 的 short 不合法: ${meta.short}`)
@@ -50,23 +50,43 @@ if (existsSync('preview.png')) {
 }
 
 const archive = 'release/theme.tar.gz'
-execFileSync('tar', ['-czf', archive, '-C', staging, ...files], { stdio: 'inherit' })
+// ★确定性打包：**tar 与 gzip 两层都由 Node 自己写**（scripts/lib/pack.mjs），不调外部 tar。
+//
+//   裸 `tar -czf` 在 Windows 上不可复现（2026-11-30 实测 rakugaki 1.25.0 连打两次
+//   sha256 `490b9d55…` ≠ `aaa8853e…`）：系统自带 bsdtar 的 gzip 头写的是本次打包的真实时刻
+//   （`--mtime` 只钉 tar 成员、钉不住压缩层），它也没有 `--mode`（产物权限位跟着 umask 走：
+//   Windows 0666/0777、CI 的 Linux 检出 0644/0755）。现在 ustar 头（0644/0755、属主全 0、
+//   mtime 固定、按字节序排序）+ 自拼 gzip 头（MTIME 0、OS=03）+ zlib level 9，任何平台同字节。
+//   （同一套与 jikasei 1.38.0 共用；那份更长的事故记录在它的 scripts/lib/pack.mjs 里。）
+//
+//   ★另外别写「hub 的 web-theme.pin 按 sha256 认包」：pin 只用于 hub **构建期**取它内置的默认主题，
+//   第三方主题经「上传 / 从 GitHub 安装」进来时 hub 只认资产名 `theme.tar.gz`、大小上限与 gzip 魔数，
+//   **不做 sha256 校验**。可复现打包的真实收益是：资产可审计、CI 幂等、同平台自构建能与发布值对上。
+const packed = packDirectory(staging, archive, { files })
+console.log(`主题包: ${archive} (${(packed.size / 1048576).toFixed(2)} MB)`)
 
-// 开包验证一遍，别把空包或路径写错的包发出去。
-// 按 CRLF 也切：Windows 的 bsdtar 列出的每行末尾带 \r，只切 \n 的话每个条目都多一个尾随字符，
-// 下面那些字面量比对就会全部落空（Linux / macOS 的 tar 不受影响）。
-const listing = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split(/\r?\n/)
+// 开包验证一遍，别把空包或路径写错的包发出去。清单用 `listArchive` 读头（不借外部 tar，
+// Windows 上也照样验得了；顺带不会被 bsdtar 的 CRLF 行尾坑到）。
+const listing = listArchive(archive)
+const names = new Set(listing.map((entry) => entry.name))
 for (const need of ['theme.json', 'LICENSE', 'FONTS.md', 'dist/index.html', 'dist/favicon.svg', 'preview.png']) {
-  if (!listing.includes(need)) throw new Error(`包内缺 ${need}（共 ${listing.length} 项）`)
+  if (!names.has(need)) throw new Error(`包内缺 ${need}（共 ${listing.length} 项）`)
 }
-const size = statSync(archive).size
-console.log(`主题包: ${archive} (${(size / 1048576).toFixed(2)} MB, ${listing.length} 项)`)
+console.log(`包内 ${listing.length} 项，自检通过`)
 
 const versioned = `release/monitor-theme-${meta.short}-${meta.version}.tar.gz`
 copyFileSync(archive, versioned)
 console.log(`版本化副本: ${versioned}`)
 
-// 校验和：发版页与回装复验都拿它比对
-const digest = createHash('sha256').update(readFileSync(versioned)).digest('hex')
-writeFileSync(`${versioned}.sha256`, `${digest}  ${versioned.split('/').pop()}\n`)
+// 校验和：发版页与回装复验都拿它比对。
+// ★两个文件名都要能验：Release 页上传的是 `theme.tar.gz`（hub 认的名字），而这里原先只写
+//   版本化副本的名字 —— 于是站长下载 `theme.tar.gz` + `.sha256` 之后 `sha256sum -c` 直接报
+//   「No such file or directory」，第一道完整性校验就废了。两份 sha 文件、各写各的文件名。
+const record = (file) => {
+  const digest = createHash('sha256').update(readFileSync(file)).digest('hex')
+  writeFileSync(`${file}.sha256`, `${digest}  ${file.split('/').pop()}\n`)
+  return digest
+}
+const digest = record(versioned)
+record(archive)
 console.log(`sha256: ${digest}`)
