@@ -339,17 +339,17 @@ await shot('scrollbar-dark')
 
 await fetch(`http://127.0.0.1:${PORT}/__count/7`)
 await boot(false)
-check('7 台：浮层开得出来', await openPop('今日流量'))
+check('夹具 7 台：浮层开得出来', await openPop('今日流量'))
 const seven = await geoOf('今日流量')
-check('7 台：复现「只比窗口长一点点」那档', !!seven && seven.scrollH > seven.clientH && seven.scrollH - seven.clientH <= 40,
+check('夹具 7 台：复现「只比窗口长一点点」那档', !!seven && seven.scrollH > seven.clientH && seven.scrollH - seven.clientH <= 40,
   `scrollH=${seven?.scrollH} / clientH=${seven?.clientH}`)
-check('7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 20%）',
+check('夹具 7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 20%）',
   !!seven && seven.thumb.h <= seven.thumbMax + 1 && seven.thumb.h <= seven.rail.h * 0.20,
   `拇指 ${seven?.thumb.h}px（上限 ${seven?.thumbMax}px）/ 轨道 ${seven?.rail.h}px`)
 await js(`(() => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = sc.scrollHeight })()`)
 await frame(); await frame()
 const sevenEnd = await geoOf('今日流量')
-check('7 台：滚到底把手贴底（封顶不许够不着底）',
+check('夹具 7 台：滚到底把手贴底（封顶不许够不着底）',
   !!sevenEnd && Math.abs(sevenEnd.thumb.bottom - sevenEnd.rail.bottom) <= 2,
   `thumb.bottom=${sevenEnd?.thumb.bottom} rail.bottom=${sevenEnd?.rail.bottom}`)
 await shot('scrollbar-seven')
