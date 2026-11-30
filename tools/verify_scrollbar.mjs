@@ -335,7 +335,7 @@ check('暗色：轨道与滑块都在', dk?.railVisible === 'visible' && dk?.scr
 check('暗色：滑块在深纸上分得出来（亮度差 ≥ 4）', (dk?.thumbLumDiff ?? 0) >= 4, `亮度差 ${dk?.thumbLumDiff}/255`)
 await shot('scrollbar-dark')
 
-/* ------------------------------ 四、7 台那档（站长截图那台测试站）：把手不许铺满轨道 */
+/* ------------------------------ 四、小机群那档（浮层只比窗口长一点点）：把手不许铺满轨道 */
 
 await fetch(`http://127.0.0.1:${PORT}/__count/7`)
 await boot(false)
