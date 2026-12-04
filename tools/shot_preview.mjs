@@ -1,7 +1,10 @@
-// 拍主题的预览图（preview.png）：固定视口 + DPR=2，等数字动画落定再截，拍完回报几何。
+// 拍主题的界面截图（README 画廊那张一类）：固定视口 + DPR=2，等数字动画落定再截，拍完回报几何。
 //
 // 用法：node tools/shot_preview.mjs [baseUrl] [outPath] [width] [height] [DPR]
-//   node tools/shot_preview.mjs http://127.0.0.1:28081 preview.png 1440 810 2
+//   node tools/shot_preview.mjs http://127.0.0.1:28081 preview-latency.png 1440 810 2
+//
+// ★默认输出名是 preview-shot.png，不是 preview.png：preview.png 已是面板卡片的「角色封面」
+//   （tools/preview-cover.mjs 出图、随进发布包、也是 README 顶部大图），拿截图盖上去等于换错图。
 //
 // 为什么要有它（而不是直接 Page.captureScreenshot）：
 //   1. 数字滚动动画进行中 element.textContent 本身就是 # % & A 之类字符，截进去是乱码图 —
@@ -20,7 +23,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { findChrome } from "./_chrome.mjs"
 
 const BASE = (process.argv[2] || 'http://127.0.0.1:28081').replace(/\/$/, '')
-const OUT = process.argv[3] || 'preview.png'
+const OUT = process.argv[3] || 'preview-shot.png'
 const W = Number(process.argv[4] || 1440)
 const H = Number(process.argv[5] || 810)
 const DPR = Number(process.argv[6] || 2)
