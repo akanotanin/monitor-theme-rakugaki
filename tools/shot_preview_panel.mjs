@@ -1,7 +1,9 @@
-// 拍面板缩略图 preview.png（面板「主题」页卡片上那张，也是发布包里的同图）：中性夹具 + 当前默认档，
+// 拍面板缩略图的旧口径（列表页实拍）：中性夹具 + 当前默认档，
 // 固定 1440×810 @2x（16:9，面板里 object-cover object-top，缩到约 300px 宽）。
 //
-// 用法：node tools/shot_preview_panel.mjs [输出路径=preview.png]
+// 用法：node tools/shot_preview_panel.mjs [输出路径=preview-panel.png]
+// ★面板卡片上那张 preview.png 现已是「角色封面」（tools/preview-cover.mjs 出图、随进发布包），
+//   默认输出名因此改成 preview-panel.png，免得一跑就把封面盖成站点截图。
 //
 // 为什么要有这一份：
 //   1. 公开图**不能带真实机器名/金额** —— 一律用仓库自带的 tools/globe-nodes-fixture.json
@@ -22,7 +24,7 @@ import { join, normalize } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { findChrome } from "./_chrome.mjs"
 
-const OUT = process.argv[2] || 'preview.png'
+const OUT = process.argv[2] || 'preview-panel.png'
 const NODES_PATH = 'tools/globe-nodes-fixture.json'
 const PORT = 5216
 const W = 1440, H = 810, DPR = 2

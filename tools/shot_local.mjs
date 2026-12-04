@@ -64,15 +64,13 @@ if (!process.env.SKIP_SHOTS) {
   console.log(`取景器退出码 ${rc}（图在 ${OUT}/）`)
 }
 
-// 第四个参数带 --preview：接着把面板卡片上那张 preview.png 与 README 里那四张形态图拍掉。
+// 第四个参数带 --preview：接着把 README 里那几张形态图拍掉。
+// ★preview.png 不在这里拍：它已是面板卡片上的「角色封面」（tools/preview-cover.mjs 出图、随进发布包、
+//   也是 README 顶部大图），拿站点截图盖上去就等于把封面换回旧样子。
 // 机位沿用本主题上一版：1440×810 @2x（16:9，面板里是 object-cover object-top）。
 // 形态与列表页顶部那两行由 shot_preview 在浏览器层就地覆写（线上/桩里的站点配置一个字不动）。
 if (process.argv.includes('--preview')) {
   const PREVIEWS = [
-    // 面板卡片上那张（16:9、object-cover object-top，缩到约 300px 宽）：1.1.0 起默认档是
-    // 「简约」，封面就跟着它走 + 分组与概览两行——八台机器两行都完整落在画面里。延迟/详细
-    // 那两档的卡片更高，一行就撑满 810，第二行会被从卡片中间裁断；缩略图下那半截反而像没取好景。
-    ['preview.png', 'plain', { listTop: 'both' }],
     ['preview-plain.png', 'plain', { listTop: 'summary' }],
     ['preview-classic.png', 'classic', { listTop: 'summary' }],
     ['preview-latency.png', 'latency', { listTop: 'summary' }],
