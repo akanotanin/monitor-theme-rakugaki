@@ -6,7 +6,7 @@ import {
 } from "@/lib/globe"
 import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
 import type { Node } from "@/lib/api"
-import { isSquareFlag } from "@/lib/flags"
+import { flagWidth, isSquareFlag } from "@/lib/flags"
 import { InkScroll } from "@/components/InkScroll"
 
 /**
@@ -149,15 +149,40 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
     return () => cancelAnimationFrame(raf)
   }, [spinning, profile.idleMs])
 
+  /**
+   * 这一下点的是哪一台：标签文字直接认；否则在所有命中圆里取**圆心最近**的那枚
+   * （距离落在命中半径内才算）。近邻针重叠时不再看 DOM 谁在上面（与 jikasei 1.39 同步）。
+   */
+  const locatePin = (target: EventTarget | null, x: number, y: number): number | null => {
+    const direct = (target as Element | null)?.closest?.("[data-node]") as Element | null
+    if (direct?.classList?.contains("globe-label")) return Number(direct.getAttribute("data-node"))
+    let best: Element | null = null
+    let bestD = Infinity
+    for (const c of host.current?.querySelectorAll("circle.hit") ?? []) {
+      const r = c.getBoundingClientRect()
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2))
+      if (d < bestD) {
+        bestD = d
+        best = c
+      }
+    }
+    if (best) {
+      const r = best.getBoundingClientRect()
+      if (bestD <= Math.max(12, Math.min(r.width, r.height) / 2)) {
+        return Number(best.getAttribute("data-node"))
+      }
+    }
+    return direct ? Number(direct.getAttribute("data-node")) : null
+  }
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button) return
     // ★ 命中要在这里认下来，不能等 click：下面 `setPointerCapture` 之后，浏览器把 click 的
     // target 改写成"抓着指针的那个元素"（也就是这个容器），于是 `closest('[data-node]')`
     // 永远返回空 —— 点针开机器会静默失效（实测过一次，页面什么都不报）。
-    const pressed = (e.target as Element).closest?.("[data-node]")
     drag.current = {
       id: e.pointerId, x: e.clientX, y: e.clientY, lon: view.lon, lat: view.lat, moved: false,
-      pressed: pressed ? Number(pressed.getAttribute("data-node")) : null,
+      pressed: locatePin(e.target, e.clientX, e.clientY),
     }
     setDragging(true)
     try {
@@ -487,6 +512,25 @@ function RegionFlag({ code }: { code: string }) {
             src={`/flags/${code}.svg`}
             alt=""
             width={12}
+            height={12}
+            loading="lazy"
+            onError={() => setMissing(true)}
+          />
+        </span>
+      </span>
+    )
+  }
+  // 窄旗 / 异形旗（BE 30×26、NP 20×26）：外槽仍是 16×12，里面按旗面比例定宽。
+  const fitW = flagWidth(code, 12)
+  if (fitW !== undefined) {
+    return (
+      <span className="globe-reg-flag-slot">
+        <span className="flag-square flag-fit" style={{ width: fitW }}>
+          <img
+            className="globe-reg-flag globe-reg-flag-square"
+            src={`/flags/${code}.svg`}
+            alt=""
+            width={Math.round(fitW)}
             height={12}
             loading="lazy"
             onError={() => setMissing(true)}

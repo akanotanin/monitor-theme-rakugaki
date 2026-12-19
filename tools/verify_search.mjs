@@ -133,6 +133,7 @@ const PROBE = `(() => {
     return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right),
       display: cs.display, visibility: cs.visibility, focused: el === document.activeElement, rendered: el.offsetParent !== null,
       title: el.getAttribute('title'), color: cs.color, bg: cs.backgroundColor, borderColor: cs.borderTopColor, borderWidth: cs.borderTopWidth,
+      aria: el.getAttribute('aria-label'), tabIndex: el.tabIndex,
       radius: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].join(' '),
       boxShadow: cs.boxShadow, transition: cs.transitionProperty + ' ' + cs.transitionDuration }
   }
@@ -495,6 +496,12 @@ m = await probe()
 check('窄屏点开：多出一整行，且在顶栏那个 sticky 块里（滚下去也够得着）',
   !!m.row && m.rowInHeader && m.row.w === m.viewport.w && !!m.rowInput && m.rowInput.w > 0 && m.rowInput.focused,
   `row=${JSON.stringify(m.row)} 在 header 里=${m.rowInHeader} 行里的输入框=${JSON.stringify(m.rowInput)}`)
+// ★2026-12-20（与 jikasei 1.39 同步）：这一行开着时，顶栏那枚 36px 方形框不改名会让读屏看到
+// 两个同名搜索框、Tab 还多停一站；现在它改叫「收起搜索」、移出 Tab 序，真正输入的只有这一行。
+check('窄屏展开时：顶栏方形框改叫「收起搜索」、不进 Tab 序（不是第二个同名搜索框）',
+  m.input?.aria === '收起搜索' && m.input?.title === '收起搜索' && m.input?.tabIndex === -1 &&
+    m.rowInput?.aria === '搜索节点：名称、地区、系统' && m.rowInput?.tabIndex === 0,
+  `header=${JSON.stringify({ aria: m.input?.aria, title: m.input?.title, tab: m.input?.tabIndex })} row=${JSON.stringify({ aria: m.rowInput?.aria, tab: m.rowInput?.tabIndex })}`)
 await shot('mobile-open', 'header', 8)
 if (!REAL) {
   await type('日本')
@@ -522,6 +529,9 @@ if (!REAL) {
 await clickSquare()
 m = await probe()
 check('窄屏再点那枚圆盘图标：收起这一行', m.row === null && m.input?.w === 36, `row=${JSON.stringify(m.row)}`)
+check('窄屏收起后：顶栏方形框恢复搜索名称与 Tab 序',
+  m.input?.aria === '搜索节点：名称、地区、系统' && m.input?.tabIndex === 0,
+  `aria=${m.input?.aria} tab=${m.input?.tabIndex}`)
 check('窄屏：没有横向溢出', m.overflow <= 0, `scrollWidth − innerWidth = ${m.overflow}`)
 
 console.log('\n三、深色 1440×900:')

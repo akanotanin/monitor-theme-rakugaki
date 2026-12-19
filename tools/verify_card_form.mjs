@@ -61,8 +61,8 @@ const nodes = [
   }),
   // ③ 从未接入：那行说明，没有读数区
   base(3, '从未接入三号', { online: false, metrics: null, last_seen: 0, last_seen_ago: null, cpu_cores: 0, mem_total: 0, os: '' }),
-  // ④ 连上但还没上报（hub 口径：online 真、metrics 空）
-  base(4, '刚连上四号', { online: true, metrics: null, last_seen: 0, last_seen_ago: null }),
+  // ④ 连上但还没上报（hub 口径：online 真、metrics 空、容量与流量都是 0、last_seen 0）
+  base(4, '刚连上四号', { online: true, metrics: null, last_seen: 0, last_seen_ago: null, mem_total: 0, swap_total: 0, disk_total: 0 }),
   // ⑤ 备注四枚：卡片这一侧只该摊前三枚
   base(5, '备注五号', { public_remark: '甲, 乙, 丙, 丁' }),
   // ⑥ 不限流量：重置那一格写 N/A，已用那一截写「X / ∞」
@@ -262,6 +262,12 @@ check('★ 填色是墨的 62% 合成到纸面后近灰（不是源形态的绿�
 check('CPU 的悬停说明写核数（2 核）', one?.cells[0].title === '2 核', String(one?.cells[0]?.title))
 check('掉线那台：四格读数都写「—」、条不画（宽度 0）',
   down?.cells.every((c) => c.value === '—' && c.barPct === 0), JSON.stringify(down?.cells?.map((c) => c.value)))
+// ★2026-12-20（与 jikasei 1.39 同步）：刚连上未上报的节点 mem_total / disk_total 是 0（容量随首报才来）。
+// 0 是「还没报」不是「0 字节」—— 悬停说明也得写「—」，别写 0 B。
+check('刚连上还没上报：内存 / 硬盘的容量悬停说明写「—」（不是 0 B），四格读数同样是「—」',
+  idle?.cells.every((c) => c.value === '—' && c.barPct === 0) &&
+    idle?.cells[1].title === '—' && idle?.cells[2].title === '—',
+  JSON.stringify(idle?.cells?.map((c) => ({ v: c.value, t: c.title }))))
 
 // ④ 上传 / 下载
 console.log('\n④ 上传 / 下载两栏')

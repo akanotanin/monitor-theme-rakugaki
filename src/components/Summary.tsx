@@ -105,6 +105,28 @@ function Block({ icon: Icon, title, hint, detail, wide = false, children }: {
       const room = Math.round(window.innerHeight - box.bottom - 8)   // 留 8px 别贴着屏幕边
       const want = Math.min(natural, 384, Math.round(window.innerHeight * 0.6))
       pop.style.maxHeight = `${Math.max(120, Math.min(want, room))}px`
+      // ★2026-12-20 与 jikasei 1.39 同步：横向也要夹。浮层是 `w-max` 的绝对定位盒，默认
+      //   `left-0`：卡片靠右或窄屏（<320/360/375）时右边会溢出视口（实测 320 宽下右沿
+      //   322、页面横向滚 1px；右半列的浮层更夸张）。按卡片实际位置挑锚边：左右都放得下
+      //   就靠左（保持原观感），左边放不下而右边放得下就靠右，两边都放不下就硬贴左 8px。
+      //   类里带 `left-0`，所以挑定一边时另一边必须写 auto，否则会被拉成左右都钉住。
+      const pad = 8
+      const vw = window.innerWidth
+      const w = pop.offsetWidth
+      const leftIfLeft = box.left
+      const leftIfRight = box.right - w
+      const fitsLeft = leftIfLeft >= pad && leftIfLeft + w <= vw - pad
+      const fitsRight = leftIfRight >= pad
+      if (fitsLeft) {
+        pop.style.right = "auto"
+        pop.style.left = "0px"
+      } else if (fitsRight) {
+        pop.style.left = "auto"
+        pop.style.right = "0px"
+      } else {
+        pop.style.right = "auto"
+        pop.style.left = `${Math.round(pad - box.left)}px`
+      }
     }
     fit()
     let pending = 0

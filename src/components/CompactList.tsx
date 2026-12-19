@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react"
 
 import { Country, deployed, monthUsage } from "@/components/NodeCard"
+import { useBarTransition } from "@/components/Meter"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Node } from "@/lib/api"
@@ -37,7 +38,7 @@ import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, osName, pair, perc
  *   sm+    加回 网速、内存
  *   md+    加回 在线、负载、硬盘
  *   lg+    加回 到期、价格
- *   xl+    加回 系统（这一列要给名字留全，只有 ≥1280 才塞得下）
+ *   xl+    加回 系统（全 11 列只有 ≥1280 才放得下，给名字留出余量）
  * 表头窄屏也保留——数据列收得越少，越需要一行字告诉访客哪列是什么。
  *
  * 用 `table-fixed`：走的是定宽算法，名称列不写宽度、吃掉余量，其余列写死宽度；名称过长
@@ -59,11 +60,12 @@ function Bar({ pct }: { pct: number | null }) {
   // 声明，浏览器丢掉之后块仍是 auto —— 条反而画满，读数还印「NaN%」。
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
+  const smooth = useBarTransition(filled)
   // 与 Meter 同一处阈值：快满了换成陶土橙。第四种形态也是同一套读数口径。
   const hot = valid && filled >= 85
   return (
     <div className={`sk-bar mt-1.5 h-2 w-full${hot ? " sk-bar-hot" : ""}`}>
-      <div className="sk-bar-fill h-full" style={{ width: `${filled}%` }} />
+      <div className={`sk-bar-fill h-full${smooth ? " sk-bar-smooth" : ""}`} style={{ width: `${filled}%` }} />
     </div>
   )
 }
@@ -113,9 +115,14 @@ const MIN = {
   net: 640, cpu: 0, mem: 640, disk: 768, traffic: 0,
 } as const
 const W = {
-  name: "", os: "w-36", uptime: "w-16", expiry: "w-14", price: "w-28", load: "w-14",
-  net: "w-24 lg:w-44", cpu: "w-14 sm:w-16 xl:w-20", mem: "w-14 sm:w-16 xl:w-20",
-  disk: "w-12 xl:w-20", traffic: "w-28 sm:w-32 xl:w-36",
+  // 本主题的数字字体（Shantell Sans + Rakugaki Hand）比 jikasei 宽：实测 150000.00 KRW / 60 个月
+  // 要 161px（jikasei 同串 134px）、347.00 / 200.00 GB 要 126px。按本主题实测留余量：
+  //   price w-[180px]（内宽 164）、traffic w-36（内宽 128）、os w-[132px]（Ubuntu 24.04.3 LTS 111.7 + 16）。
+  // 多出来的宽度从别处让回：lg 起网速先摞成两行（列宽 176→96，xl 才并排）、CPU/内存/硬盘在 xl 收窄
+  // 到 w-16（16px 档的指标条彼此等宽）——否则 1024–1279 十列并存时名字会被压没、价格/流量也得截。
+  name: "", os: "w-[132px]", uptime: "w-16", expiry: "w-14", price: "w-[180px]", load: "w-14",
+  net: "w-24 xl:w-44", cpu: "w-12 xl:w-16", mem: "w-12 xl:w-16",
+  disk: "w-12 xl:w-16", traffic: "w-36",
 } as const
 type ColKey = keyof typeof MIN
 
@@ -190,6 +197,7 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
   const expiry = expiryShort(node)
   // 续费价与计费周期：与「详细」卡片同一套读法（金额 + 周期），只是压在一个格子里。
   const cycle = cycleName(node.billing_cycle)
+  const priceFull = node.price > 0 ? `${money(node.price, node.currency)}${cycle ? ` / ${cycle}` : ""}` : null
 
   return (
     <>
@@ -208,13 +216,17 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         {/* 名称列不写宽度、也不居中：定宽表把余量全给它，机器名长短不一时其余列纹丝不动。
             折角 → 国旗 → 名字：折角是「点得进去」的提示，展开时转成朝下；国旗与另外三种
             形态同一处读法，都排在名字之前。名字里命中搜索词的那截描色（Highlight）。 */}
-        <td className="px-3 py-2 align-middle">
+        <td className="px-2 py-2 align-middle sm:px-3">
           <span className="flex min-w-0 items-center gap-2">
             <ChevronRight className={`size-3.5 shrink-0 text-muted-foreground/60 transition-transform ${open ? "rotate-90" : ""}`} />
-            <Country node={node} />
+            {/* 视口 <640px 时先把国旗让出来：本主题的流量列要 144px，390 宽下三列（名称/CPU/流量）
+                里名称列本来只剩 ~92px；国旗一让（-32px）才放得下「苏黎世 · 方旗测试」这类常见名。
+                640 起国旗回来；国旗在详情页与别的档都还在。 */}
+            <span className="contents max-[639px]:hidden"><Country node={node} /></span>
             <button
               type="button"
               className="font-display min-w-0 max-w-full truncate rounded-sm text-left text-sm font-semibold tracking-[-.01em] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              title={node.name}
               aria-expanded={open}
               /* ★2026-11-23：只在展开时给 aria-controls —— 收起态那一行 `<tr id=...>`
                  根本没渲染（Expanded 组件不挂），指向一个不存在的 id 是悬空引用
@@ -232,20 +244,18 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         <td className={`${colCls("uptime")} ${CELL} ${deployed(node) ? "" : "text-muted-foreground"}`}>{shortUptime(node)}</td>
         <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium" : ""}`}>{expiry.text}</td>
         <td className={`${colCls("price")} ${CELL} tnum ${node.price > 0 ? "" : "text-muted-foreground"}`}>
-          {node.price > 0
-            ? <span className="block truncate">{money(node.price, node.currency)}{cycle ? ` / ${cycle}` : ""}</span>
-            : "—"}
+          {priceFull ? <span className="block truncate" title={priceFull}>{priceFull}</span> : "—"}
         </td>
         <td className={`${colCls("load")} ${CELL} tnum ${m ? "" : "text-muted-foreground"}`}>{m ? m.load[0].toFixed(2) : "—"}</td>
         <td className={`${colCls("net")} ${CELL}`}>
           {/* 下行在左、上行在右，与三种卡片形态的读法一致；窄屏摞成两行（源站窄屏也这么摞），
-              宽屏才并排——那一排要一个半读数的宽度，窄屏给不起。 */}
-          <div className="tnum flex flex-col items-center gap-0.5 lg:flex-row lg:justify-center lg:gap-1">
+              xl 起（≥1280）才并排——那一排要一个半读数的宽度；1024–1279 还要塞下完整价格与流量。 */}
+          <div className="tnum flex flex-col items-center gap-0.5 xl:flex-row xl:justify-center xl:gap-1">
             <span className="inline-flex items-center gap-1">
               <ArrowDown className="size-3 shrink-0 text-muted-foreground" />
               {m ? rate(m.net_rx) : "—"}
             </span>
-            <span className="hidden text-muted-foreground/60 lg:inline">|</span>
+            <span className="hidden text-muted-foreground/60 xl:inline">|</span>
             <span className="inline-flex items-center gap-1">
               <ArrowUp className="size-3 shrink-0 text-muted-foreground" />
               {m ? rate(m.net_tx) : "—"}
@@ -265,7 +275,7 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
           <Bar pct={disk} />
         </td>
         <td className={`${colCls("traffic")} ${CELL}`}>
-          <span className="tnum block truncate font-medium">{trafficText}</span>
+          <span className="tnum block truncate font-medium" title={trafficText}>{trafficText}</span>
           <Bar pct={traffic} />
         </td>
       </tr>
@@ -285,7 +295,7 @@ export function CompactList({ nodes, onOpen, onWarm, historyDays, remarkPlacemen
       <table className="w-full table-fixed text-xs">
         <thead>
           <tr className="border-b-[1.5px] border-dashed border-line-strong bg-paper-warm">
-            <th className={`${colCls("name")} px-3 py-2 text-left text-xs font-normal text-muted-foreground`}>名称</th>
+            <th className={`${colCls("name")} px-2 py-2 text-left text-xs font-normal text-muted-foreground sm:px-3`}>名称</th>
             <th className={`${colCls("os")} ${HEAD}`}>系统</th>
             <th className={`${colCls("uptime")} ${HEAD}`}>在线</th>
             <th className={`${colCls("expiry")} ${HEAD}`}>剩余</th>

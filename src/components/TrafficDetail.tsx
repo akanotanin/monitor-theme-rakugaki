@@ -99,7 +99,7 @@ export function TrafficDetail({ nodes }: { nodes: Node[] }) {
             </span>
             {/* 第二行：峰值一行写完（上行、下行各一枚带时刻）。不像上面那行分左右 —— 分到两端时
                 右边那枚就没有标签了，读起来像「峰值」只管左半截。 */}
-            <span className="mt-0.5 flex min-w-0 items-center gap-1 text-muted-foreground">
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-muted-foreground">
               <span className="shrink-0">峰值</span>
               <PeakArrow icon={ArrowUp} value={peak?.up} at={peak?.upAt} pending={pending} />
               <span className="shrink-0" aria-hidden>·</span>
@@ -128,9 +128,12 @@ function PeakArrow({ icon: Icon, value, at, pending }: {
   if (pending) return <span className="tnum">读取中…</span>
   if (!value || at === null || at === undefined) return <span className="tnum">—</span>
   return (
-    <span className="tnum inline-flex min-w-0 items-center gap-1 truncate">
+    <span
+      className="tnum inline-flex shrink-0 items-center gap-1"
+      title={`${rate(value)} · ${clockBeijing(at)}`}
+    >
       <Icon className="size-3 shrink-0" aria-hidden />
-      <span className="truncate">{rate(value)}</span>
+      <span>{rate(value)}</span>
       {/* 峰值窗口按北京时间今天 0 点裁，钟点也要用北京时间 —— 访客本机时区是另一把尺子。 */}
       <span className="shrink-0 text-muted-foreground">{clockBeijing(at)}</span>
     </span>

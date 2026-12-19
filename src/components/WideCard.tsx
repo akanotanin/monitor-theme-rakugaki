@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card"
+import { useBarTransition } from "@/components/Meter"
 import { Country, RemarkChips, cycleText, deployed, expiryText, monthUsage, offlineSeconds, priceText } from "@/components/NodeCard"
 import { TextHighlight } from "@/components/TextHighlight"
 import type { Node } from "@/lib/api"
@@ -98,12 +99,13 @@ function Readout({ label, value, pct, title }: { label: string; value: string; p
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
   const hot = valid && filled >= 85
+  const smooth = useBarTransition(filled)
   return (
     <div className="min-w-0" title={title}>
       <div className="truncate text-xs text-muted-foreground">{label}</div>
       <div className="wc-value tnum mt-0.5 truncate font-semibold leading-[18px]">{value}</div>
       <div className={`sk-bar mt-1 h-[5px] w-full${hot ? " sk-bar-hot" : ""}`}>
-        <div className="sk-bar-fill h-full" style={{ width: `${filled}%` }} />
+        <div className={`sk-bar-fill h-full${smooth ? " sk-bar-smooth" : ""}`} style={{ width: `${filled}%` }} />
       </div>
     </div>
   )
@@ -130,6 +132,7 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
   const trafficPct = node.traffic_limit > 0 ? percent(monthUsage(node), node.traffic_limit) : 0
   const trafficBar = Number.isFinite(trafficPct) ? Math.min(100, Math.max(0, trafficPct)) : 0
   const trafficHot = trafficBar >= 85
+  const smoothTraffic = useBarTransition(trafficBar)
   return (
     <Card
       onClick={onOpen}
@@ -159,11 +162,11 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
         {/* 旗子直接摆在这里，**不套第二层小方框**：Country 自己已经带了 1.5px 描边，
             外面再画一圈就成了两条平行线（2026-10-30 站长对比经典档截图报过）。 */}
         <Country node={node} />
-        <h3 className="font-display min-w-0 flex-1 truncate text-[15px] font-semibold leading-5 tracking-[-.01em]"><TextHighlight text={node.name} terms={terms} /></h3>
+        <h3 className="font-display min-w-0 flex-1 truncate text-[15px] font-semibold leading-5 tracking-[-.01em]" title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
       </div>
 
       {/* ② 系统 · 在线时长：与名字左对齐的一行灰字（osName 去掉代号那截）。 */}
-      <p className="mt-0.5 truncate text-xs text-muted-foreground">{metaLine(node)}</p>
+      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={metaLine(node)}>{metaLine(node)}</p>
 
       {/* One layout for both states: a disconnected node still knows its
           cores, memory, disk size and traffic totals, and showing those with
@@ -181,13 +184,13 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
             />
             <Readout
               label="内存"
-              title={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              title={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? bytes(node.mem_total) : "—"}
               pct={m ? percent(m.mem_used, m.mem_total) : null}
               value={m ? pctText(percent(m.mem_used, m.mem_total)) : "—"}
             />
             <Readout
               label="硬盘"
-              title={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+              title={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? bytes(node.disk_total) : "—"}
               pct={m ? percent(m.disk_used, m.disk_total) : null}
               value={m ? pctText(percent(m.disk_used, m.disk_total)) : "—"}
             />
@@ -208,16 +211,16 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
             <div className="min-w-0 pr-3">
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="shrink-0"><span className="text-muted-foreground">↑</span> 上传</span>
-                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_tx, undefined, baseOf(node))}</span>
+                <span className="tnum min-w-0 truncate text-muted-foreground" title={`累计 ${bytes(node.total_tx, undefined, baseOf(node))}`}>累计 {bytes(node.total_tx, undefined, baseOf(node))}</span>
               </div>
-              <div className="wc-rate tnum mt-0.5 truncate font-semibold leading-[18px]">{m ? rate(m.net_tx) : "—"}</div>
+              <div className="wc-rate tnum mt-0.5 truncate font-semibold leading-[18px]" title={m ? rate(m.net_tx) : undefined}>{m ? rate(m.net_tx) : "—"}</div>
             </div>
             <div className="min-w-0 border-l-[1.5px] border-dashed border-line-strong pl-3">
               <div className="flex items-baseline justify-between gap-2 text-xs">
                 <span className="shrink-0"><span className="text-muted-foreground">↓</span> 下载</span>
-                <span className="tnum min-w-0 truncate text-muted-foreground">累计 {bytes(node.total_rx, undefined, baseOf(node))}</span>
+                <span className="tnum min-w-0 truncate text-muted-foreground" title={`累计 ${bytes(node.total_rx, undefined, baseOf(node))}`}>累计 {bytes(node.total_rx, undefined, baseOf(node))}</span>
               </div>
-              <div className="wc-rate tnum mt-0.5 truncate font-semibold leading-[18px]">{m ? rate(m.net_rx) : "—"}</div>
+              <div className="wc-rate tnum mt-0.5 truncate font-semibold leading-[18px]" title={m ? rate(m.net_rx) : undefined}>{m ? rate(m.net_rx) : "—"}</div>
             </div>
           </div>
 
@@ -225,14 +228,14 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
               进度条 —— 用量按套餐的计流量方式算（trafficFoot / monthUsage），条与其他进度条
               同鞋（sk-bar，快满 85% 转陶土橙）。 */}
           <div className="tnum mt-1 flex items-baseline justify-between gap-2 text-[11px] text-muted-foreground">
-            <span className="min-w-0 truncate">{trafficFoot(node)}</span>
+            <span className="min-w-0 truncate" title={trafficFoot(node)}>{trafficFoot(node)}</span>
             <span className="shrink-0">
               流量重置：{node.traffic_limit > 0 ? `每月 ${node.traffic_reset_day} 日` : "N/A"}
             </span>
           </div>
           <div className={`sk-bar mt-1 h-[6px] w-full${node.traffic_limit > 0 && trafficHot ? " sk-bar-hot" : ""}`}>
             <div
-              className="sk-bar-fill h-full"
+              className={`sk-bar-fill h-full${smoothTraffic ? " sk-bar-smooth" : ""}`}
               style={{ width: `${trafficBar}%` }}
             />
           </div>

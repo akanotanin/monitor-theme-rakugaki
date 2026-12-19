@@ -505,11 +505,13 @@
 }
 .sk-bar-fill {
   background: color-mix(in srgb, var(--stroke) 62%, transparent);
-  transition: width .5s ease;
   /* 右端不是数字化的直切：一记「收笔」毛边（固定形状、随宽度走）——与手绘外框同一支笔。
      2026-10-14 站长截图：「填充直切、与手绘外壳不搭」；同刀把对比度 6.9:1 收到 5.2:1（护栏带 3.5-8:1）。 */
   clip-path: polygon(0 0, 100% 0, calc(100% - 2.5px) 42%, calc(100% - 1px) 72%, calc(100% - 2px) 100%, 0 100%);
 }
+/* 过渡只在读数明显变化（≥3 个百分点）时挂上（见 Meter.tsx useBarTransition）：每 2 秒的
+   小抖动直接落位，常态不再让整页 120 条进度条一直跑 width 过渡。 */
+.sk-bar-fill.sk-bar-smooth { transition: width .5s ease; }
 /* 流量条是唯一一条会用完的额度：超过 80% 转成陶土橙，提醒该看一眼了。
    其余三条（CPU / 内存 / 硬盘）保持纯墨色——它们的「满」与额度不同义。 */
 .sk-bar-hot .sk-bar-fill { background: var(--accent-2); }
@@ -810,6 +812,8 @@
 }
 .flag-square {
   display: flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   overflow: hidden;
   border-radius: 3px;
@@ -829,6 +833,21 @@
   object-fit: cover;
   transform: scale(1.384615);   /* 36 / 26：把源画布四周 5px 透明留白裁到框外 */
   transform-origin: center;
+}
+/* 窄旗 / 异形旗（BE 30×26、NP 20×26）：槽宽不变，框按旗面自身比例定宽（style.width 内联），
+   img 放大成 36×36 的方形画布（18×36/26 = 24.923px，地区行 12×36/26 = 16.615px），
+   多出来的留白由框的 overflow:hidden 裁掉。CH / VA 方旗沿用上面 scale(36/26) 那套。 */
+.country-flag-slot .flag-square.flag-fit,
+.globe-reg-flag-slot .flag-square.flag-fit { flex: none; }
+.flag-square.flag-fit > img {
+  width: 24.923px;
+  height: 24.923px;
+  max-width: none;
+  transform: none;
+}
+.globe-reg-flag-slot .flag-square.flag-fit > img {
+  width: 16.615px;
+  height: 16.615px;
 }
 .globe-reg-flag.globe-reg-flag-square {
   margin: 0;

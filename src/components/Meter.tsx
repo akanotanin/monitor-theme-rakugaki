@@ -1,4 +1,27 @@
-import type { CSSProperties, ComponentType, ReactNode } from "react"
+import { useState, type CSSProperties, type ComponentType, type ReactNode } from "react"
+
+/**
+ * 进度条只在读数**明显变化（≥3 个百分点）**时才走 500ms 过渡。
+ *
+ * 每 2 秒一帧推送，一页 30 张卡 × 4 条 = 120 条进度条：若每次 0.1% 的抖动都过渡 500ms，
+ * 页面有 1/4 的时间在同时跑 120 条过渡（jikasei 1.39 同位置实测 15s 窗口主线程 5.31s /
+ * 布局 381 次，收敛后 0.33s / 7 次）。常规小抖动直接落位，只有真的明显变化（比如硬盘
+ * 快满、月重置）才动一下 —— 观感不变，常态开销回到基线。
+ *
+ * 派生 state 在渲染期同步更新（React 的「随 prop 调整 state」写法）：比较必须和新的
+ * width 落在同一次提交里，过渡才会触发；放 effect 里就慢一拍、动画吃掉。
+ * 本主题保留 .sk-bar-fill 的 width + 手绘收笔 clip-path（缩放 transform 会把手绘缺口
+ * 一起压扁），所以只把过渡从常态摘掉、按阈值挂回。
+ */
+export function useBarTransition(pct: number): boolean {
+  const [prev, setPrev] = useState(pct)
+  const [smooth, setSmooth] = useState(false)
+  if (prev !== pct) {
+    setPrev(pct)
+    setSmooth(Math.abs(pct - prev) >= 3)
+  }
+  return smooth
+}
 
 type Props = {
   label: ReactNode
@@ -36,6 +59,7 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
   // 快满了就换成陶土橙：四种读数都是「越满越该看一眼」，纯墨色表达不了这一档。
   // 阈值 85% 是四条共用的——CPU 跑满和硬盘写满，对访客是同一句话「这台机器吃紧了」。
   const hot = pct !== null && filled >= 85
+  const smooth = useBarTransition(filled)
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
@@ -48,7 +72,7 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
         </span>
       </div>
       <div className={`sk-bar w-full${plain ? " my-1.5 h-1.5" : " mt-2 h-2.5"}${hot ? " sk-bar-hot" : ""}`}>
-        <div className="sk-bar-fill h-full" style={{ width: `${filled}%` }} />
+        <div className={`sk-bar-fill h-full${smooth ? " sk-bar-smooth" : ""}`} style={{ width: `${filled}%` }} />
       </div>
       <div className={`tnum truncate text-muted-foreground${plain ? " text-[11px]" : " mt-1.5 text-xs"}`}>{foot}</div>
     </div>

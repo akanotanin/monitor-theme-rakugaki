@@ -748,6 +748,17 @@ let classicNet = null
     !!mPop && mPop.right <= mPop.viewport + 1 &&
     (await evalJS('document.documentElement.scrollWidth <= document.documentElement.clientWidth')) === true,
     `右沿 ${mPop?.right} / 视口 ${mPop?.viewport}`)
+  // ★2026-12-20（与 jikasei 1.39 同步）：320 / 360 / 375 下浮层宽 288–343、卡片左沿 33，
+  // 左右两边都放不下；原来「只要左沿 ≥ 8 就靠左」会多出 1px 横向滚动（320 实测右沿 322）。
+  for (const w of [375, 360, 320]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 720, deviceScaleFactor: 2, mobile: true })
+    await render({ listTop: 'budget' }, `traffic-detail-${w}`)
+    const sPop = await readTrafficDetail()
+    check(`今日流量·浮层（${w}）：两边都放不下时不出视口、无横向溢出`,
+      !!sPop && sPop.right <= sPop.viewport - 7 &&
+      (await evalJS('document.documentElement.scrollWidth <= document.documentElement.clientWidth')) === true,
+      `右沿 ${sPop?.right} / 视口 ${sPop?.viewport}`)
+  }
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
 }
 

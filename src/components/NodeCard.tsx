@@ -9,7 +9,7 @@ import { LatencyPanel } from "@/components/Latency"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
-import { isSquareFlag } from "@/lib/flags"
+import { flagWidth, isSquareFlag } from "@/lib/flags"
 import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
@@ -106,6 +106,25 @@ export function Country({ node }: { node: Node }) {
       </span>
     )
   }
+  // 窄旗 / 异形旗（BE 30×26、NP 20×26）：外槽仍是 24×18 让名字列对齐，里面按旗面比例
+  // 定宽（见 src/lib/flags.ts），36×36 画布放大后由框裁掉四周透明。
+  const fitW = flagWidth(code, 18)
+  if (fitW !== undefined) {
+    return (
+      <span className="country-flag-slot" title={code}>
+        <span className="flag-square flag-fit" style={{ width: fitW }}>
+          <img
+            src={`/flags/${code}.svg`}
+            alt={code}
+            width={Math.round(fitW)}
+            height={18}
+            loading="lazy"
+            onError={() => setMissing(true)}
+          />
+        </span>
+      </span>
+    )
+  }
   return (
     <img
       src={`/flags/${code}.svg`}
@@ -177,8 +196,8 @@ function MetaRow({ node }: { node: Node }) {
   if (!online && !price) return null
   return (
     <div data-meta="" className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span className="truncate">{online}</span>
-      {price && <span className="tnum shrink-0">{cycle ? `${price} / ${cycle}` : price}</span>}
+      <span className="truncate" title={online ?? undefined}>{online}</span>
+      {price && <span className="tnum shrink-0" title={cycle ? `${price} / ${cycle}` : price}>{cycle ? `${price} / ${cycle}` : price}</span>}
     </div>
   )
 }
@@ -206,10 +225,12 @@ function Stat({ icon: Icon, children, wrap }: {
   /** 窄卡里超宽时允许在空格处折行（到期读数用，见 .stat-wrap 的容器查询）。 */
   wrap?: boolean
 }) {
+  // 640px 两列卡（约 283 宽）里「10.0 KB/s」这类速率会被截断：给悬停说明留全文。
+  const full = typeof children === "string" || typeof children === "number" ? String(children) : undefined
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <Icon className="size-3 shrink-0" />
-      <span className={wrap ? "tnum truncate stat-wrap" : "tnum truncate"}>{children}</span>
+      <span className={wrap ? "tnum truncate stat-wrap" : "tnum truncate"} title={full}>{children}</span>
     </span>
   )
 }
@@ -298,8 +319,8 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
   // 可用宽临界带里——不是刻意的，容器查询上线后消失。）
   const netRow = (
     <div data-net="row" className="tnum mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t-[1.5px] border-dashed border-line-strong pt-4 text-xs">
-      <span className="truncate">{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
-      <span className="truncate text-muted-foreground">{`↓ ${bytes(node.total_rx, undefined, baseOf(node))} ↑ ${bytes(node.total_tx, undefined, baseOf(node))}`}</span>
+      <span className="truncate" title={m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}>{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
+      <span className="truncate text-muted-foreground" title={`↓ ${bytes(node.total_rx, undefined, baseOf(node))} ↑ ${bytes(node.total_tx, undefined, baseOf(node))}`}>{`↓ ${bytes(node.total_rx, undefined, baseOf(node))} ↑ ${bytes(node.total_tx, undefined, baseOf(node))}`}</span>
     </div>
   )
 
@@ -349,7 +370,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
       <div className="flex min-w-0 items-center gap-2">
         <Country node={node} />
         {/* 搜索命中处描色（Highlight：mark 不改变 textContent，既有文案断言照旧；没在搜时它原样返回，零影响）。 */}
-        <h3 className="font-display min-w-0 truncate text-[15px] font-semibold tracking-[-.01em]"><TextHighlight text={node.name} terms={terms} /></h3>
+        <h3 className="font-display min-w-0 truncate text-[15px] font-semibold tracking-[-.01em]" title={node.name}><TextHighlight text={node.name} terms={terms} /></h3>
         {/* 「详细」档的备注：挂在**标题行右端**——名字下面那一行、读数格、
             三枚读数盒一概不动（早先那套「把价格挤进读数盒、把到期日藏起来」的重排已经取消）。
             写法与 hub 那两个字段一致：逗号分隔＝多枚，一枚一枚各自成卡片（私有那条按换行也拆）。
@@ -413,14 +434,14 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
               icon={detailed ? MemoryStick : undefined}
               label="内存"
               pct={m ? percent(m.mem_used, m.mem_total) : null}
-              foot={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              foot={m ? pair(m.mem_used, m.mem_total) : node.mem_total > 0 ? bytes(node.mem_total) : "—"}
             />
             <Meter
               plain={plain}
               icon={detailed ? HardDrive : undefined}
               label="硬盘"
               pct={m ? percent(m.disk_used, m.disk_total) : null}
-              foot={m ? pair(m.disk_used, m.disk_total) : bytes(node.disk_total)}
+              foot={m ? pair(m.disk_used, m.disk_total) : node.disk_total > 0 ? bytes(node.disk_total) : "—"}
             />
             <Meter
               plain={plain}
@@ -471,7 +492,7 @@ export function NodeCard({ node, onOpen, onOpenLatency, onWarm, latencyLines, ca
                   {/* 备注不再重排这一排：第三枚读数盒下面**永远是到期日**（价格留在第二行右侧）。
                       日期行的缩进（对应图标宽度）由 CSS 给：窄卡里归零，见 index.css。 */}
                   {node.expires_at && (
-                    <span data-stat-date="" className="block truncate pl-[18px] text-muted-foreground">{node.expires_at}</span>
+                    <span data-stat-date="" className="block truncate pl-[18px] text-muted-foreground" title={node.expires_at}>{node.expires_at}</span>
                   )}
                 </InfoBox>
               </div>
