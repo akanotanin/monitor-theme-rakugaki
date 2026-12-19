@@ -74,6 +74,11 @@
   --fill-butter: #f2d59b;
   --fill-sky: #c8daeb;
   --tape: rgba(227, 218, 204, .9);
+  /* 手绘滚动条（明细浮层 / 地区列表 / 页面最外层共用）的轨道尺寸：轨道宽、离纸边的距离、
+     两者之和（用于给轨道让位）。写在 :root，页面最外层那条 fixed 轨道也读得到。 */
+  --ink-rail-w: 14px;
+  --ink-rail-gap: 1px;
+  --ink-rail-reach: calc(var(--ink-rail-w) + var(--ink-rail-gap));
   --grid: rgba(20, 20, 19, .045);
   --ok: #4f7a42;
   --warn: #9a7020;
@@ -305,14 +310,22 @@
      配套：--ring 由 `var(--accent)` 换成更深的 `var(--accent-ink)`（见 :root 那段注释），
      亮色 5.18:1 / 暗色 8.20:1。 */
   * { @apply border-border outline-ring; }
-  /* Reserve the scrollbar's width on every page: without it, leaving a route
-     whose content exceeds the fold widens the page. */
   /* 字体在这里显式落到 html 上，不靠 Tailwind 的 --default-font-family：@theme inline
      把 --font-sans 直接内联进了工具类，那枚变量本身不一定还被输出，preflight 里的
      `var(--default-font-family)` 就有落空的风险。 */
-  html { font-family: var(--family-sans); scrollbar-gutter: stable; }
+  html {
+    font-family: var(--family-sans);
+    /* ★2026-12-19 完全统一：页面最外层也收起原生滚动条，改由 PageScrollRail 画同一条
+       虚线墨轨 + 和纸胶带（见下面「手绘滚动条」段）。经典滚动条被藏起来会让页面宽出
+       15px 上下：PageScrollRail 用探针量出本机原生槽宽写进 --page-gutter，body 用
+       padding-right 保留同宽，路由切换、有无滚动之间都不横向跳（等价于原来的
+       scrollbar-gutter: stable）。覆盖式滚动条（macOS 默认 / 触屏）量到 0，不占布局。 */
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar { display: none; width: 0; height: 0; }
   body {
     @apply bg-background text-foreground;
+    padding-right: var(--page-gutter, 0px);
     /* 极淡的点阵＝纸的纹理。它只在卡片之间的缝里和顶栏后面露出来，压得很低
        （--grid 的 alpha 是 .045）——再重一点就会跟卡片的描边抢注意力。 */
     background-image: radial-gradient(var(--grid) 1px, transparent 1px);
@@ -722,17 +735,24 @@
 .globe-reg-all { grid-column: 1 / -1; }
 /* 大机群时地区列表可能几十行：单独收进一个滚动区，别把整块面板撑成一堵墙
    （100 台实测 57 行 → 面板 845px 高）。上限对齐地球那一格：桌面 200、窄屏 232
-   （约 5 行半，露半行给「还能滚」的提示）。列表本来就短的小机群看不出区别。 */
-.globe-rows {
+   （约 5 行半，露半行给「还能滚」的提示）。列表本来就短的小机群看不出区别。
+   ★2026-12-19：滚动条改用与明细浮层同一套手绘胶带（InkScroll，见下面「手绘滚动条」段）：
+   站长截图里地区列表还露着系统细条（带上下箭头、压在台数列上），「滑动条风格没有统一」。
+   外层 `.globe-rows-wrap` 当 grid 项；负右外边距把轨道宽 + 边距（--ink-rail-reach，14+1）
+   放进 `.globe-side` 原有的 16px 右内边距里，滚动区再用 padding-right 让出同一段加 2px ——
+   地区名可用宽度只少 2px（不会因为换手绘滚动条就提前截断），轨道与台数列之间留 2px
+   （判据见 verify_scrollbar）。 */
+.globe-rows-wrap {
   grid-column: 1 / -1;
+  margin-right: calc(-1 * var(--ink-rail-reach));
+}
+.globe-rows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
   gap: 8px 18px;
   max-height: 200px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
+  padding-right: calc(var(--ink-rail-reach) + 2px);   /* 给右侧 .ink-rail 让位（净宽只少 2px） */
   /* 底部渐隐 + 14px 垫片：滚到底时渐隐盖的是垫片、最后一行完整；没滚到底时
      半截行是渐隐的（读起来像「下面还有」而不是「被切掉了」）。 */
   padding-bottom: 14px;
@@ -765,6 +785,57 @@
   object-fit: cover;
   box-shadow: 0 0 0 1px var(--border);
 }
+/* 正方形国旗（瑞士 CH / 梵蒂冈 VA）：源 SVG 是 36×36 方形画布，图案只画在正中 26×26，
+   直接按 4:3 的框裁会露出左右透明边，外圈描边也跟着变成 4:3 的扁框。这两国改成
+   「外槽尺寸不变 + 里面一个正方形框」：列表里名字列仍然对齐，img 放大 36/26 把透明
+   留白裁掉（名单与理由见 src/lib/flags.ts）。 */
+.country-flag-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 18px;
+  transform: translateY(-1px);
+}
+.globe-reg-flag-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.flag-square {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1.5px var(--line-strong);
+}
+.country-flag-slot .flag-square { width: 18px; height: 18px; }
+.globe-reg-flag-slot .flag-square {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.flag-square > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.384615);   /* 36 / 26：把源画布四周 5px 透明留白裁到框外 */
+  transform-origin: center;
+}
+.globe-reg-flag.globe-reg-flag-square {
+  margin: 0;
+  vertical-align: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 /* 多台地区针边上的台数：与针同色、小一号加粗，衬一圈底色免得压在岸线上看不清。 */
 .globe-count {
   fill: var(--warn);
@@ -783,11 +854,19 @@
 
 /* 页脚署名（右下角那行）：用正文的弱化色，不再叠 opacity（见 .theme-credit 那段）。
    「rakugaki」那截是本主题的源码仓库链接（地址见 App.tsx 的 REPO_URL），悬停才出下划线。 */
-/* 顶栏那条图标带（.header-tools）：装不下时横向滑动，与分组标签同一套做法。
-   滑动条藏起来 —— 它长在 sticky 顶栏里、又只在窄窗口才出现，露出来就是一条横杠；
-   「还能滑」的提示由露一半的那枚图标给（与分组标签行一致）。 */
-.header-tools { scrollbar-width: none; }
-.header-tools::-webkit-scrollbar { display: none; }
+/* 顶栏那条图标带（.header-tools）与分组标签行（.tab-strip）：装不下时横向滑动，
+   滑动条都藏起来 —— 前者长在 sticky 顶栏里、后者是筛选条，露出来就是一条系统横杠；
+   「还能滑」的提示由露一半的那枚图标 / 标签给（2026-12-19 补齐分组标签行：
+   以前只有 .header-tools 藏了，分组一多就会露一条原生横条，和全站手绘滚动条不统一）。 */
+.header-tools,
+.tab-strip {
+  scrollbar-width: none;
+  /* 防御性重置：若根上或别处挂了 scrollbar-color，不能让继承颜色把它从
+     ::-webkit-scrollbar 那条隐藏分支上踢下来（Chromium 一写标准颜色就丢弃 webkit 造型）。 */
+  scrollbar-color: auto;
+}
+.header-tools::-webkit-scrollbar,
+.tab-strip::-webkit-scrollbar { display: none; }
 
 .theme-credit {
   /* ★2026-11-23：原来 `color: var(--muted-foreground)` + `opacity: 0.62` —— 12px 正文压到
@@ -863,7 +942,7 @@
    服务器一多、可计的能到近百台 —— 不限高的话浮层会长出屏幕（demo 站 87 台实测）。
    限高 min(24rem, 60vh)：桌面大约放十几行，手机跟随视口；超高就在浮层里滚，
    overscroll-contain 防滚到头把页面也带着跑；滚动条不抢视觉（2026-11-29 起整条改成手绘的，
-   见下面「明细的滚动区与它的手绘滑块」那段）。
+   见下面「手绘滚动条」那段）。
    浮层紧贴块底（没有 margin gap）是配合悬停的：指针从块移进浮层的整条路上都还在 Block 里，
    不会触发 pointerleave 把浮层关掉（原来的 6px mt 就会——桌面鼠标根本摸不进浮层）。 */
 /* 预算明细浮层的滚动条（2026-10-15，站长截图报「与手绘纸面不搭」）：
@@ -888,7 +967,7 @@
    `scrollbar-color` 只收两种颜色、`::-webkit-*` 的造型又被它整段丢弃），形状根本不归主题
    管，各家各版本的轨道宽还各不相同。要「和主题同一支笔」，只能自己画：原生滚动条整条
    收起，右缘让出同样的 20px，画一条虚线墨轨 + 一枚歪角小纸片滑块（规则见下面那段，
-   拖拽与滚轮转发在 components/DetailScroll.tsx）。 */
+   拖拽与滚轮转发在 components/InkScroll.tsx）。 */
 /* ★2026-10-31 与母主题 jikasei 同步成三段式：外壳只管高度上限，表头与尾巴是固定项，
    只有中间那节 `.detail-scroll` 滚动 —— 一百多台机器滚到底，仍知道自己在看哪张卡的多少台。 */
 .budget-detail,
@@ -901,50 +980,64 @@
      免得整站的「纸片叠起来」的层次一起塌掉。 */
   box-shadow: none;
 }
-/* 明细的滚动区与它的手绘滑块（2026-11-29）。
-   原生滚动条整条收起，右缘让出来的位置自己画：
-     · `.detail-scroll-wrap`：多包的一层，滚动还是发生在这里面那节（flex 撑满，高度上限
-       仍由浮层管）—— 滑块得画在**滚动区外面**，否则它会跟着内容一起滚走；
-     · `.detail-rail`：一条虚线墨轨，上下各一枚短横收头，像在纸边用铅笔比着量了一段；
-     · `.detail-thumb`：一枚歪角小纸片（1.5px 墨线 + 一点斜纹 + 硬影子），中间两道短横
-       当抓手；悬停/拖动时描边走陶土橙、影子长一截、再歪一点。
-   滚动本身一点没动：滚轮、触屏、键盘、拖滑块都照旧（拖拽逻辑在 DetailScroll.tsx），
-   滑块只是「位置指示 + 把手」，`aria-hidden`，读屏与焦点顺序里不出现。
 
-   ★右缘宽度是**守恒**的：原来 10px 内边距 + 10px 滚动条槽 = 20px。现在 `padding-right: 20px`
-   把这 20px 让给手绘轨道，文字宽度一个像素都不变 —— 15rem 的预算浮层里金额列本来就贴着
-   这条线，宽一格就会把 `≈¥2,803.13` 挤成省略号（verify_summary / measure_budget 都盯着）。
-   判据见 tools/verify_scrollbar.mjs。 */
-.detail-scroll-wrap {
+/* ------------------------------------------------------------------ 手绘滚动条
+   2026-11-29 明细浮层定稿为「虚线墨轨 + 撕边和纸胶带」；2026-12-19 站长截图指出
+   「滑动条风格没有统一」—— 浮层里是手绘胶带，地区列表还是 UA 的系统细条（带上下箭头、
+   压在台数列上）。于是把这一套抽成 InkScroll（src/components/InkScroll.tsx），
+   明细浮层（DetailScroll）与地区列表（Globe 的 .globe-rows）共用同一份布局和画笔；
+   2026-12-19 再进一步「完全统一」：页面最外层那条（PageScrollRail，固定贴右缘、
+   用 --page-gutter 保住经典滚动条占的宽度）也改用同一套 .ink-rail / .ink-thumb：
+     · `.ink-scroll-wrap`：多包的一层（flex 撑满，高度上限仍由外层容器管）—— 滑块得画在
+       **滚动区外面**，否则它会跟着内容一起滚走；
+     · `.ink-scroll`：原生滚动条整条收起（`scrollbar-width: none` + `::-webkit-scrollbar`
+       归零），滚动本身仍是原生的 —— 滚轮、触屏、键盘都照旧；
+     · `.ink-rail`：一条虚线墨轨，上下各一枚短横收头，像在纸边用铅笔比着量了一段；
+     · `.ink-thumb`：一截撕边和纸胶带（含蓄版：更窄、更淡、更直），长度与位置由
+       InkScroll.tsx 写行内样式；悬停/拖动只微微透一点陶土色、再歪一点。
+   滑块只是「位置指示 + 拖拽把手」，`aria-hidden`，读屏与焦点顺序里不出现。
+
+   ★右缘宽度是**守恒**的（明细浮层）：原来 10px 内边距 + 10px 滚动条槽 = 20px。现在
+   `.detail-scroll` 用 `padding-right: calc(var(--ink-rail-reach) + 5px)`（= 20px）把这 20px
+   让给手绘轨道，文字宽度一个像素都不变 —— 15rem 的预算浮层里金额列本来就贴着这条线，
+   宽一格就会把 `≈¥2,803.13` 挤成省略号（verify_summary / measure_budget 都盯着）。
+   地区列表的轨道位在 `.globe-rows-wrap` 那段（负右外边距 + 滚动区 padding-right，
+   净宽只少 2px）。 */
+.ink-scroll-wrap {
   position: relative;
   display: flex;
   min-height: 0;                    /* flex 子项的默认 min-height:auto 会撑破父级上限 */
   flex-direction: column;
 }
-.detail-scroll {
+.ink-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;            /* 原生滑块不画了，换成下面那条手绘的 */
-  padding-right: 20px;              /* = 原来的 10px 内边距 + 10px 滚动条槽（见上） */
+  scrollbar-color: auto;            /* 同上：别继承外来的 scrollbar-color */
 }
-.detail-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.ink-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.detail-scroll {
+  /* = 原来的 10px 内边距 + 10px 滚动条槽；轨道占 reach，另留 5px 与金额列隔开。 */
+  padding-right: calc(var(--ink-rail-reach) + 5px);
+}
 /* 轨道：14px 宽，整段落在纸面内侧（right: 1px，不压墨线边）。
-   --detail-thumb-max 是滑块的长度上限（由 DetailScroll.tsx 读走）：七八台的小站里滚动区
+   --ink-thumb-max 是滑块的长度上限（由 InkScroll.tsx 读走）：只有七八项的小站里滚动区
    只比窗口长一点点，按比例算出来的滑块会顶满整条轨道 —— 封顶之后它才始终是「一截胶带」。
    ★2026-11-29 第三轮（站长点名要看看「和纸胶带」）：滑块换成一截撕边和纸胶带。
    ★2026-11-29 定稿（站长在三款候选「迷你纸片 / 荧光笔 / 和纸胶带」里挑了这一版）：
    早先 18px、压住纸边、撕口 3.5px 的那版实机上偏「显眼的一块」，于是收进纸面里 ——
    14px、right: 1px（离墨线边还有 1px）、撕口收到 2px、颜色只比纸暖一档、白纹和影子都
    压淡、旋转 -.6°、悬停只微微透一点陶土色。胶带还在，但退成了纸面上的「一小段压痕」。 */
-.detail-rail {
-  --detail-thumb-max: 46px;
+.ink-rail {
+  --ink-thumb-min: 22px;
+  --ink-thumb-max: 46px;
   position: absolute;
   top: 3px;
-  right: 1px;
+  right: var(--ink-rail-gap);
   bottom: 3px;
-  width: 14px;
+  width: var(--ink-rail-w);
   display: flex;
   justify-content: center;
   opacity: 0;
@@ -954,10 +1047,20 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.detail-rail[data-detail-scrollable] { opacity: 1; visibility: visible; }
+.ink-rail[data-ink-scrollable] { opacity: 1; visibility: visible; }
+/* 页面最外层那条：轨道固定贴在视口右缘（落在 body 的 --page-gutter 让位里；覆盖式
+   滚动条平台让位为 0，就落在页面自己的 px-4/px-6 右留白里）。z-index 压在浮层（20）与
+   顶栏（30）之下；从顶栏下沿（60px）再往下 4px 开始画，不钻到模糊顶栏底下。 */
+.page-rail {
+  position: fixed;
+  top: 64px;
+  right: var(--ink-rail-gap);
+  bottom: 6px;
+  z-index: 15;
+}
 /* 两枚端头短横：把虚线「框」成一段手画的比例尺。压到 16%。 */
-.detail-rail::before,
-.detail-rail::after {
+.ink-rail::before,
+.ink-rail::after {
   content: "";
   position: absolute;
   left: 3px;
@@ -966,10 +1069,10 @@
   border-radius: 1px;
   background: color-mix(in srgb, var(--stroke) 16%, transparent);
 }
-.detail-rail::before { top: 0; }
-.detail-rail::after { bottom: 0; }
+.ink-rail::before { top: 0; }
+.ink-rail::after { bottom: 0; }
 /* 虚线墨轨：1.5px 宽、3px 一段，压得很淡 —— 胶带底下露出来的那截才是「还能滚多远」。 */
-.detail-rail-track {
+.ink-rail-track {
   align-self: stretch;
   width: 1.5px;
   border-radius: 1px;
@@ -979,12 +1082,12 @@
     transparent 3px 7.5px
   );
 }
-/* 滑块：一截撕边和纸胶带（含蓄版：更窄、更淡、更直）。长度与位置由 DetailScroll.tsx 写行内样式。 */
-.detail-thumb {
+/* 滑块：一截撕边和纸胶带（含蓄版：更窄、更淡、更直）。长度与位置由 InkScroll.tsx 写行内样式。 */
+.ink-thumb {
   position: absolute;
   left: 0;
   right: 0;
-  min-height: 22px;
+  min-height: var(--ink-thumb-min);  /* 与 InkScroll.tsx 读同一个变量，极端长列表才不会错位 */
   border: 0;
   border-radius: 0;
   /* 只比纸面暖一档：--tape 本身是半透明的暖米色，掺一点点黄油色就够，不再往饱和里推。 */
@@ -1011,19 +1114,19 @@
   filter: drop-shadow(0 1px 0 rgba(20, 20, 19, .08));
 }
 /* 和纸胶带没有「抓手」：两端的撕口已经说明了它的边界。 */
-.detail-thumb::before { content: none; }
-.detail-rail:hover .detail-thumb,
-.detail-rail[data-dragging] .detail-thumb {
+.ink-thumb::before { content: none; }
+.ink-rail:hover .ink-thumb,
+.ink-rail[data-ink-dragging] .ink-thumb {
   background-color: color-mix(in srgb, var(--tape) 74%, var(--accent));
   filter: drop-shadow(0 1px 0 rgba(20, 20, 19, .12));
 }
-.detail-rail[data-dragging] .detail-thumb {
+.ink-rail[data-ink-dragging] .ink-thumb {
   cursor: grabbing;
   rotate: -1.2deg;
   filter: drop-shadow(0 1.5px 0 rgba(20, 20, 19, .14));
 }
 /* 暗色：深纸上要让它还是「暖胶带」——多掺一点黄油色，白纹压淡。 */
-html.dark .detail-thumb {
+html.dark .ink-thumb {
   background-color: color-mix(in srgb, var(--tape) 58%, var(--fill-butter));
   background-image:
     repeating-linear-gradient(-46deg,
@@ -1039,14 +1142,14 @@ html.dark .detail-thumb {
 
 
 @media (prefers-reduced-motion: reduce) {
-  .detail-rail { transition: none; }
-  .detail-thumb { rotate: 0deg; transition: none; }
-  .detail-rail[data-dragging] .detail-thumb { rotate: 0deg; }
+  .ink-rail { transition: none; }
+  .ink-thumb { rotate: 0deg; transition: none; }
+  .ink-rail[data-ink-dragging] .ink-thumb { rotate: 0deg; }
 }
 /* 触屏上滑块只当「位置指示」：13px 宽不比手指宽，做成把手反而会拦掉「从纸边划一下」的
    原生滚动（那一片本来就该能划）。鼠标/触控板照旧能拖 —— 判据见 verify_scrollbar。 */
 @media (pointer: coarse) {
-  .detail-rail { pointer-events: none; }
+  .ink-rail { pointer-events: none; }
 }
 /* 「下面还有」的提示（见 components/DetailScroll.tsx）：滚动视口下沿一道渐隐遮罩 ——
    露在边上的那一行淡出去，滚到底（data-detail-more 撤掉）就恢复干净。

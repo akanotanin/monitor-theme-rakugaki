@@ -201,7 +201,7 @@ function BudgetDetail({ head, items, note, rates }: { head: string; items: Budge
       <DetailScroll>
         {shown.map((item, i) => (
           <span key={i} data-budget-row="" className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 truncate">{item.name}</span>
+            <span className="min-w-0 truncate" title={item.name}>{item.name}</span>
             <span className="tnum shrink-0">≈{cny(item.amount)}</span>
           </span>
         ))}

@@ -9,6 +9,7 @@ import { LatencyPanel } from "@/components/Latency"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Meter } from "@/components/Meter"
 import type { Node } from "@/lib/api"
+import { isSquareFlag } from "@/lib/flags"
 import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, pair, percent, rate, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
@@ -84,6 +85,25 @@ export function Country({ node }: { node: Node }) {
       <Badge variant="outline" className="shrink-0 font-normal text-muted-foreground">
         {code}
       </Badge>
+    )
+  }
+  // 瑞士 / 梵蒂冈是方旗：源 SVG 的图案只占画布正中 26×26，直接按 4:3 裁会露出左右透明边、
+  // 描边也变扁。外槽仍是 24×18（列表里名字列对齐），里面换成 18×18 的方框并裁掉留白；
+  // 理由与名单见 src/lib/flags.ts。
+  if (isSquareFlag(code)) {
+    return (
+      <span className="country-flag-slot" title={code}>
+        <span className="flag-square">
+          <img
+            src={`/flags/${code}.svg`}
+            alt={code}
+            width={18}
+            height={18}
+            loading="lazy"
+            onError={() => setMissing(true)}
+          />
+        </span>
+      </span>
     )
   }
   return (

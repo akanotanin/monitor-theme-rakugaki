@@ -653,6 +653,8 @@ check('★ 不出现裸码行（HK/TW/SG/JP/KR 有城名；US/DE 这类认不出
     JSON.stringify(hkRow))
   const usRow = s.regs.find((r) => r.text === 'United States')
   check('★ 全在线的地区不带离线点（United States 那行）', usRow?.dot === false, JSON.stringify(usRow))
+  check('★ 全在线的地区行也有完整悬停提示（地区名 + 台数，窄屏截断可看全）',
+    (usRow?.title || '').includes('United States') && /\d+ 台/.test(usRow?.title || ''), JSON.stringify(usRow?.title))
   check('「全部」那行悬停写明合计口径（27 台里有 2 台认不出国家、不上地区列表）',
     (s.regs[0].title || '').indexOf('27 台') >= 0 && (s.regs[0].title || '').indexOf('2 台') >= 0 && (s.regs[0].title || '').indexOf('认不出国家') >= 0,
     s.regs[0].title)

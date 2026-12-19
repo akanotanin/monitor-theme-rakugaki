@@ -6,6 +6,8 @@ import {
 } from "@/lib/globe"
 import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
 import type { Node } from "@/lib/api"
+import { isSquareFlag } from "@/lib/flags"
+import { InkScroll } from "@/components/InkScroll"
 
 /**
  * 列表页顶部的「节点地球」：正射投影的一颗地球，小队每台一枚针、大机群一个地区一枚针，
@@ -361,7 +363,11 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
           <span>全部</span>
           <b>{nodes.length}</b>
         </button>
-        <div className="globe-rows">
+        {/* 地区列表与明细浮层共用同一套手绘滚动条（InkScroll：虚线墨轨 + 和纸胶带滑块）。
+            以前这里露的是 UA 自己的细滚动条 —— 带上下箭头、压在台数列上，和纸面上的
+            手绘胶带不是同一支笔（2026-12-19 站长截图）。行本来就是按钮，键盘逐个 Tab
+            即可滚到，所以不给滚动区再挂 tabIndex。 */}
+        <InkScroll wrapClassName="globe-rows-wrap" scrollClassName="globe-rows">
           {rows.map((row) => (
             <button
               key={row.region.key}
@@ -369,7 +375,8 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
               className="globe-reg"
               aria-pressed={region === row.region.key}
               onClick={() => pick(row.region.key, row.aim)}
-              title={row.offline > 0 ? `${row.count} 台 · ${row.offline} 台离线` : undefined}
+              // 全在线的行也带完整地区名：窄屏下长地名会被 ellipsis 截断，悬停要能看全。
+              title={row.offline > 0 ? `${row.region.label} · ${row.count} 台 · ${row.offline} 台离线` : `${row.region.label} · ${row.count} 台`}
             >
               <span>
                 <RegionFlag code={row.region.code} />
@@ -381,7 +388,7 @@ export function Globe({ nodes, dark, region, onRegion, onOpen, onWarm }: {
               </b>
             </button>
           ))}
-        </div>
+        </InkScroll>
       </aside>
     </section>
   )
@@ -469,6 +476,25 @@ function Pin({ p, hitR, onOpen, onWarm }: { p: Placed; hitR: number; onOpen: (id
 function RegionFlag({ code }: { code: string }) {
   const [missing, setMissing] = useState(false)
   if (!code || missing) return null
+  // 方旗（瑞士 / 梵蒂冈）：外槽仍占 16×12（地区名左缘与其他行对齐），里面换成 12×12
+  // 的方框并裁掉源文件的透明留白；理由与名单见 src/lib/flags.ts。
+  if (isSquareFlag(code)) {
+    return (
+      <span className="globe-reg-flag-slot">
+        <span className="flag-square">
+          <img
+            className="globe-reg-flag globe-reg-flag-square"
+            src={`/flags/${code}.svg`}
+            alt=""
+            width={12}
+            height={12}
+            loading="lazy"
+            onError={() => setMissing(true)}
+          />
+        </span>
+      </span>
+    )
+  }
   return (
     <img
       className="globe-reg-flag"

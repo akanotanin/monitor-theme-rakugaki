@@ -8,6 +8,7 @@ import { WideCard } from "@/components/WideCard"
 import { Globe } from "@/components/Globe"
 import { SearchBox, SearchRow } from "@/components/SearchBox"
 import { SummaryCards } from "@/components/Summary"
+import { PageScrollRail } from "@/components/PageScrollRail"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, groupView, useNodes } from "@/lib/api"
@@ -555,6 +556,8 @@ export default function App() {
     // 纵向排下来、页脚吊在最后（main 吃满剩余高度）：机器少、内容比一屏短时，
     // 署名也落在屏幕的最底下，而不是紧贴在列表底下浮在半空中。
     <div className="flex min-h-svh flex-col">
+      {/* 页面最外层那条滚动条：与明细浮层 / 地区列表同一套手绘胶带（2026-12-19 完全统一）。 */}
+      <PageScrollRail />
       {/* z-30：卡片与概览的浮层是 z-20 —— 顶栏停在 z-10 时，浮层往下滚会压在它身上、
           把站名与搜索的点击一起吃掉（2026-11-06，与 jikasei 同轮）。 */}
       <header className="sk-nav sticky top-0 z-30 backdrop-blur">
@@ -854,7 +857,7 @@ function NodeList({ view, group, onGroup, onOpen, onWarm, latencyLines, cardStyl
           -mt-2（上 20→12）+ mb-3（下 12）—— 它是**下面那张列表的筛选条**，贴着卡片更顺。
           Tailwind 的 space-y 用的是 :where()（零特异性），所以这里随手覆盖得动。 */}
       {showTabs && groups.length > 0 && (
-        <div role="group" aria-label="分组" className="-mx-1 -mt-2 mb-3 flex gap-1 overflow-x-auto px-1 pb-1">
+        <div role="group" aria-label="分组" className="tab-strip -mx-1 -mt-2 mb-3 flex gap-1 overflow-x-auto px-1 pb-1">
           {tabs.map(([value, label, count]) => (
             <Button
               // Group names are free text, so they carry a prefix no key of
