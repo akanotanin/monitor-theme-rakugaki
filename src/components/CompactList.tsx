@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react"
 
-import { Country, deployed, monthUsage } from "@/components/NodeCard"
+import { Country, hasReported, lastReportText, nodeState, statusText, trafficFoot, trafficPercent } from "@/components/NodeCard"
 import { useBarTransition } from "@/components/Meter"
 import { TextHighlight } from "@/components/TextHighlight"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Node } from "@/lib/api"
 import type { RemarkPlacement } from "@/lib/site-settings"
-import { FOREVER, baseOf, bytes, cycleName, daysUntil, money, osName, pair, percent, rate } from "@/lib/format"
+import { FOREVER, cycleName, daysUntil, money, osName, percent, rate } from "@/lib/format"
 
 /**
  * 「紧凑」形态：一行一台机器的表格，点一行就地摊开延迟。
@@ -55,16 +55,18 @@ const NodeDetail = lazy(() => import("@/components/NodeDetail").then((m) => ({ d
  * 填色都走 `.sk-bar-fill` 的 62% 墨），第四种形态才不像另一套零件拼的；没有上限（流量不限）
  * 就留空，与 Meter 对 null 一致。
  */
-function Bar({ pct }: { pct: number | null }) {
-  // 与 Meter 同一条护栏（2026-11-07，与 jikasei 1.36.1 同步）：`NaN` 进 `width` 是非法
-  // 声明，浏览器丢掉之后块仍是 auto —— 条反而画满，读数还印「NaN%」。
+function Bar({ pct, missing = false }: { pct: number | null; missing?: boolean }) {
+  // 与 Meter 同一条护栏（2026-11-07）：`NaN` 进 `width` 是非法声明，浏览器丢掉之后块仍是
+  // auto —— 条反而画满，读数还印「NaN%」。
   const valid = typeof pct === "number" && Number.isFinite(pct)
   const filled = valid ? Math.min(100, Math.max(0, pct)) : 0
   const smooth = useBarTransition(filled)
   // 与 Meter 同一处阈值：快满了换成陶土橙。第四种形态也是同一套读数口径。
   const hot = valid && filled >= 85
+  // 没有读数（离线 / 等待首次上报 / 未接入）改画虚线空槽；「流量无限」是有效读数，
+  // 仍画普通的纸面空槽（missing=false）。
   return (
-    <div className={`sk-bar mt-1.5 h-2 w-full${hot ? " sk-bar-hot" : ""}`}>
+    <div data-empty={missing ? "1" : undefined} className={`sk-bar mt-1.5 h-2 w-full${hot ? " sk-bar-hot" : ""}${missing ? " sk-bar-empty" : ""}`}>
       <div className={`sk-bar-fill h-full${smooth ? " sk-bar-smooth" : ""}`} style={{ width: `${filled}%` }} />
     </div>
   )
@@ -81,7 +83,11 @@ function pctText(p: number | null): string {
  * 从没接入的机器没有时长可说，写「未接入」——它是「离线」之外唯一一种空状态。
  */
 function shortUptime(node: Node): string {
-  if (!node.online) return deployed(node) ? "离线" : "未接入"
+  const st = nodeState(node)
+  // 在线未上报：不写「在线」（那会让人以为有读数）；「待上报」同时覆盖首次等待与重连等待，
+  // 表格列窄只放得下三个字，完整说法（等待首次上报 / 等待上报）在 title 里。
+  if (st === "waiting") return "待上报"
+  if (!node.online) return st === "never" ? "未接入" : "离线"
   const s = node.metrics?.uptime
   if (s === undefined || s <= 0) return "在线"
   const d = Math.floor(s / 86400)
@@ -100,12 +106,12 @@ function shortUptime(node: Node): string {
  * 已过期再加重一档字重——源站在这一列挂红/黄徽章，本主题没红没黄，就用字重把该看一眼的
  * 从满列数据里拎出来。
  */
-function expiryShort(node: Node): { text: string; soon: boolean; muted: boolean } {
+function expiryShort(node: Node): { text: string; soon: boolean; muted: boolean; expired: boolean } {
   const days = node.expires_in !== undefined ? node.expires_in : daysUntil(node.expires_at)
-  if (days === null || days === undefined) return { text: FOREVER, soon: false, muted: true }
-  if (days < 0) return { text: `过期 ${-days} 天`, soon: true, muted: false }
-  if (days <= 7) return { text: `${days} 天`, soon: true, muted: false }
-  return { text: `${days} 天`, soon: false, muted: false }
+  if (days === null || days === undefined) return { text: FOREVER, soon: false, muted: true, expired: false }
+  if (days < 0) return { text: `过期 ${-days} 天`, soon: true, muted: false, expired: true }
+  if (days <= 7) return { text: `${days} 天`, soon: true, muted: false, expired: false }
+  return { text: `${days} 天`, soon: false, muted: false, expired: false }
 }
 
 // 每一列从哪一档起出现（视口 px，0 = 一直都在）。表头、每行单元格、展开行要跨的列数
@@ -153,7 +159,7 @@ function Expanded({ node, span, onOpenDetail, historyDays, remarkPlacement }: { 
           在窄屏上把表格撑出多余的列。 */}
       <td colSpan={span} className="p-0">
         <div className="border-t-[1.5px] border-dashed border-line-strong px-4 py-3">
-          {deployed(node) ? (
+          {nodeState(node) !== "never" ? (
             <Suspense fallback={<Skeleton className="h-72" />}>
               <NodeDetail node={node} embedded onOpenDetail={onOpenDetail} historyDays={historyDays} remarkPlacement={remarkPlacement} />
             </Suspense>
@@ -184,16 +190,25 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
   selected?: boolean
 }) {
   const m = node.metrics
+  const st = nodeState(node)
   // CPU 是 hub 直接给的百分比；内存、硬盘、流量都要自己按 used/total 算。流量按套餐口径
-  // （monthUsage，与经典/延迟档同一套），没有上限就是没有上限：文本写 ∞、条留空。
+  // （与经典/延迟/详细档同一套，见 NodeCard 的 trafficFoot / trafficPercent）：
+  // 离线保留历史月用量，等待首次上报 / 未接入不印假零，没有上限还是 ∞。
   const cpu = m ? m.cpu : null
   const mem = m ? percent(m.mem_used, m.mem_total) : null
   const disk = m ? percent(m.disk_used, m.disk_total) : null
-  const used = monthUsage(node)
-  // 节点自己的流量按商家进制写（hub 1.6.0 的 `traffic_base`），数字才和商家后台对得上。
-  const base = baseOf(node)
-  const trafficText = node.traffic_limit > 0 ? pair(used, node.traffic_limit, base) : `${bytes(used, undefined, base)} / ${FOREVER}`
-  const traffic = node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null
+  const trafficText = trafficFoot(node)
+  const traffic = trafficPercent(node)
+  const trafficMissing = st === "never" || (st === "waiting" && !hasReported(node)) || (traffic === null && node.traffic_limit > 0)
+  // 在线那一列：离线红字（title 给离线时长 + 最后上报）、等待首次上报 / 等待上报琥珀「待上报」
+  // （title 给完整说法）、未接入弱化灰。表格里不塞状态胶囊（见状态列本来的职责）。
+  const uptimeTone = st === "offline" ? "text-[var(--destructive)]"
+    : st === "waiting" ? "font-medium text-[var(--warn-ink)]"
+      : st === "never" ? "text-muted-foreground" : ""
+  const uptimeTitle = st === "waiting" ? (hasReported(node) ? "在线 · 等待上报" : "在线 · 等待首次上报")
+    : st === "offline"
+      ? [statusText(node), lastReportText(node) ? `最后上报 ${lastReportText(node)}` : null].filter(Boolean).join(" · ")
+      : undefined
   const expiry = expiryShort(node)
   // 续费价与计费周期：与「详细」卡片同一套读法（金额 + 周期），只是压在一个格子里。
   const cycle = cycleName(node.billing_cycle)
@@ -241,8 +256,8 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
         <td className={`${colCls("os")} ${CELL} ${node.os ? "" : "text-muted-foreground"}`}>
           <span className="block truncate">{node.os ? osName(node.os) : "—"}</span>
         </td>
-        <td className={`${colCls("uptime")} ${CELL} ${deployed(node) ? "" : "text-muted-foreground"}`}>{shortUptime(node)}</td>
-        <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium" : ""}`}>{expiry.text}</td>
+        <td className={`${colCls("uptime")} ${CELL} ${uptimeTone}`} title={uptimeTitle}>{shortUptime(node)}</td>
+        <td className={`${colCls("expiry")} ${CELL} tnum ${expiry.muted ? "text-muted-foreground" : ""} ${expiry.soon ? "font-medium " + (expiry.expired ? "text-[var(--destructive)]" : "text-[var(--warn-ink)]") : ""}`}>{expiry.text}</td>
         <td className={`${colCls("price")} ${CELL} tnum ${node.price > 0 ? "" : "text-muted-foreground"}`}>
           {priceFull ? <span className="block truncate" title={priceFull}>{priceFull}</span> : "—"}
         </td>
@@ -253,30 +268,30 @@ function Row({ node, span, open, onToggle, onOpenDetail, onWarm, historyDays, re
           <div className="tnum flex flex-col items-center gap-0.5 xl:flex-row xl:justify-center xl:gap-1">
             <span className="inline-flex items-center gap-1">
               <ArrowDown className="size-3 shrink-0 text-muted-foreground" />
-              {m ? rate(m.net_rx) : "—"}
+              <span className={m ? undefined : "text-muted-foreground"}>{m ? rate(m.net_rx) : "—"}</span>
             </span>
             <span className="hidden text-muted-foreground/60 xl:inline">|</span>
             <span className="inline-flex items-center gap-1">
               <ArrowUp className="size-3 shrink-0 text-muted-foreground" />
-              {m ? rate(m.net_tx) : "—"}
+              <span className={m ? undefined : "text-muted-foreground"}>{m ? rate(m.net_tx) : "—"}</span>
             </span>
           </div>
         </td>
         <td className={`${colCls("cpu")} ${CELL}`}>
-          <span className="tnum font-medium">{pctText(cpu)}</span>
-          <Bar pct={cpu} />
+          <span className={`tnum ${cpu === null ? "font-normal text-muted-foreground" : "font-medium"}`}>{pctText(cpu)}</span>
+          <Bar pct={cpu} missing={cpu === null} />
         </td>
         <td className={`${colCls("mem")} ${CELL}`}>
-          <span className="tnum font-medium">{pctText(mem)}</span>
-          <Bar pct={mem} />
+          <span className={`tnum ${mem === null ? "font-normal text-muted-foreground" : "font-medium"}`}>{pctText(mem)}</span>
+          <Bar pct={mem} missing={mem === null} />
         </td>
         <td className={`${colCls("disk")} ${CELL}`}>
-          <span className="tnum font-medium">{pctText(disk)}</span>
-          <Bar pct={disk} />
+          <span className={`tnum ${disk === null ? "font-normal text-muted-foreground" : "font-medium"}`}>{pctText(disk)}</span>
+          <Bar pct={disk} missing={disk === null} />
         </td>
         <td className={`${colCls("traffic")} ${CELL}`}>
-          <span className="tnum block truncate font-medium" title={trafficText}>{trafficText}</span>
-          <Bar pct={traffic} />
+          <span className={`tnum block truncate ${trafficMissing ? "font-normal text-muted-foreground" : "font-medium"}`} title={trafficText}>{trafficText}</span>
+          <Bar pct={traffic} missing={trafficMissing} />
         </td>
       </tr>
       {open && <Expanded node={node} span={span} onOpenDetail={onOpenDetail} historyDays={historyDays} remarkPlacement={remarkPlacement} />}

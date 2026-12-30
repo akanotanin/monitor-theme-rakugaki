@@ -43,6 +43,13 @@ jobs:
             }
           '
       - run: npm ci
+      # ★打 tag 不会触发 ci.yml（它只在 push 到 master 与 PR 上跑）：打包前自己跑一遍门禁，
+      #   别让一个没过 CI 的 commit 被原样打包成 Release。
+      - name: 门禁（lint / 单测 / 一致性检查）
+        run: |
+          npm run lint
+          npm test
+          npm run check
       # package 自己会先 build，再校验 dist/ 是否比源码新，最后打 theme.tar.gz 并开包核对
       - name: 构建并打包
         run: npm run package

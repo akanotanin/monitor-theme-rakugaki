@@ -205,7 +205,7 @@ eq(osName("Debian GNU/Linux 12 (bookworm)"), "Debian 12", "发行版名去掉代
 eq(cpuName("Intel(R) Xeon(R) CPU E5-2680 8-Core Processor"), "Intel Xeon E5-2680", "CPU 名去掉商标和核数")
 
 // innerTicks / zoomSpan：滚轮纵缩那一档的刻度与量程数学。
-// 2026-10-15 从 kanso 同步过来的两组边界用例 —— 上界放开半步会多吐越界刻度、
+// 2026-10-15 从同族主题同步过来的两组边界用例 —— 上界放开半步会多吐越界刻度、
 // 跨度下限固定值会让亚毫秒量程卡死，两条都是真踩过的。
 {
   const all = (lo: number, hi: number) => {

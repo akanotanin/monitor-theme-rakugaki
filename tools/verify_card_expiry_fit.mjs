@@ -84,8 +84,8 @@ ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.
 const send = (m, p = {}) => new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method: m, params: p })) })
 const js = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value
 await send('Runtime.enable'); await send('Page.enable')
-// 访客偏好钉到「详细」档（两个主题各自的键都写一遍，脚本两侧通用）。
-await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style','rakugaki:card_style'])localStorage.setItem(k,'detailed')}catch(e){}" })
+// 访客偏好钉到「详细」档（只写本主题的键）。
+await send('Page.addScriptToEvaluateOnNewDocument', { source: "try{for(const k of ['jikasei:card_style'])localStorage.setItem(k,'detailed')}catch(e){}" })
 
 let pass = 0, fail = 0
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? ' — ' + extra : ''}`); if (ok) pass++; else fail++ }

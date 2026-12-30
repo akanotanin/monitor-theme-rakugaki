@@ -29,6 +29,7 @@ const DEFAULT = [
   'verify_scrollbar',
   'verify_offline_last',
   'verify_offline_time',
+  'verify_chart_palette',
   'verify_summary',
   'verify_search',
   'verify_card_expiry_fit',

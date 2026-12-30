@@ -26,8 +26,9 @@ import { findChrome } from "./_chrome.mjs"
 assertDistFresh()
 
 const OUT = process.argv[2] || 'shots/farm-entry'
-// 端口可覆盖：5199 是 serve.mjs 的默认位，本机常被别的会话/stub 占着（实测被占时这条
-// 工具直接 EADDRINUSE 退出、连摘要都不打）；FARM_PORT=5299 之类即可错开。
+// 端口可覆盖：5199 是 serve.mjs 的默认位，本机常被别的会话/stub 占着（2026-10-14 实测被占时
+// 本工具直接 EADDRINUSE 退出、连摘要都不打，sweep 里只显示「没抓到结果行」）；
+// FARM_PORT=5899 之类即可错开（与同族主题版对齐，那版 2026-10-10 起就认这个变量）。
 const PORT = Number(process.env.FARM_PORT || 5199)
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' }
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 
 import { ChartTooltip } from "@/components/ChartTooltip"
 import { autoRange, clockFor, innerTicks, quarters, timeTicks, zoomSpan } from "@/lib/format"
@@ -94,6 +95,7 @@ export function TimeChart({
   domain = "zero",
   left = LEFT,
   wheelZoom,
+  zoomControlsHost,
   renderTooltip,
 }: {
   rows: ChartRow[]
@@ -128,6 +130,10 @@ export function TimeChart({
    * 当前只有整页详情的延迟图开（紧凑展开里不开——列表里滚轮要留给翻列表）。
    */
   wheelZoom?: boolean
+  /** 缩放按钮的落脚点（整页详情量程那一排右端）。给了就把 `−` / `+` / `重置` 用 portal
+   *  送进去；这样按钮不压在绘图区上、不与网格线抢视线，也和量程/削峰同一行同一种文字钮。
+   *  不给则不画按钮（滚轮缩放照旧可用）。 */
+  zoomControlsHost?: HTMLElement | null
   /** 自定义悬停内容（延迟图用它接 `PingTooltip`）。 */
   renderTooltip?: (row: ChartRow) => React.ReactNode
 }) {
@@ -364,12 +370,26 @@ export function TimeChart({
       }))
     : []
   const zoomed = yZoom !== null
+  // 「放大 / 缩小」两枚按钮：纵轴缩放原先只挂在滚轮上 —— 手机没有滚轮，竖拖又被浏览器拿去滚页面
+  // （触屏是 touch-action: pan-y），等于在手机上完全没法调纵轴。
+  // 按钮复用滚轮那套 zoomSpan 夹子（以量程中点为锚点）：`+` 收窄量程（放大），`−` 放宽。
+  // 只出现在开了 wheelZoom 的整页详情延迟图（embedded 的小图不显示）。
+  const canZoom = !!wheelZoom && domain === "auto"
+  const stepZoom = (factor: number) => {
+    if (!canZoom) return
+    const axisSpan = Math.max(0, autoScale.hi - autoScale.lo)
+    const floor = Math.min(ZOOM_MIN_SPAN, Math.max(axisSpan * 0.25, 1e-9))
+    const cap = Math.max(zoomCapOf(autoScale.hi), scale.hi)
+    const anchor = (scale.lo + scale.hi) / 2
+    setYZoom(zoomSpan({ lo: scale.lo, hi: scale.hi, anchor, ratio: 0.5, factor, floor, cap }))
+  }
 
   return (
     // `data-chart`：给护栏一个稳定锚点（仓库里 `data-latency` / `data-card-style` 同一套做法）。
     // 换实现（recharts → 自绘）时，按 `.recharts-surface` 那种类名找的判据会静默变成 0。
-    /* `select-none`：拖动平移时浏览器会顺手起一个选区、把扫过的文字（右上那枚「重置」）划成
-       蓝底（2026-10-15 与 kanso 同步）。图表这一块没有可选的正文，整块关掉最省事。 */
+    /* `select-none`：拖动平移时浏览器会顺手起一个选区、把扫过的刻度与 tooltip 文字划成蓝底
+       （2026-10-15 与同族主题同步）。图表这一块没有可选的正文，整块关掉最省事。
+       缩放按钮 2026-12-24 起已 portal 到量程栏，不在图表内。 */
     <div ref={box} data-chart="" className="relative h-full w-full select-none">
       {w > 0 && h > 0 && (
         <svg width={w} height={h} role="img" aria-label={label} className="overflow-visible">
@@ -503,16 +523,43 @@ export function TimeChart({
           />
         </svg>
       )}
-      {/* 缩放着的时候给一枚重置（滚轮纵缩 + 拖线平移都归位，双击图表同效）。 */}
-      {zoomed && (
-        <button
-          type="button"
-          onClick={() => setYZoom(null)}
-          title="重置缩放（双击图表同效）"
-          className="tap tap-y-6 sk-chip absolute top-0 right-1 border-[1.5px] border-stroke bg-card px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-        >
-          重置
-        </button>
+      {/* 纵轴缩放控件（整页详情的延迟图）：交给 NodeDetail 量程那一排右端的宿主节点 ——
+          不压在绘图区上（浮在图里的带框方块突兀）。样式跟量程按钮同一档：无边框文字钮、
+          缩放过才多出一枚「重置」（滚轮纵缩 + 拖线平移都归位，双击图表同效）。 */}
+      {canZoom && zoomControlsHost && createPortal(
+        <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
+          <span className="mr-0.5 select-none">纵轴</span>
+          <button
+            type="button"
+            onClick={() => stepZoom(1.3333)}
+            title="缩小纵轴（放宽范围）"
+            aria-label="缩小纵轴"
+            className="tap tap-y-6 grid size-6 place-items-center rounded-md text-sm leading-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => stepZoom(0.75)}
+            title="放大纵轴（缩窄范围）"
+            aria-label="放大纵轴"
+            className="tap tap-y-6 grid size-6 place-items-center rounded-md text-sm leading-none text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            +
+          </button>
+          {zoomed && (
+            <button
+              type="button"
+              onClick={() => setYZoom(null)}
+              title="重置缩放（双击图表同效）"
+              aria-label="重置缩放"
+              className="tap tap-y-6 sk-chip ml-0.5 px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              重置
+            </button>
+          )}
+        </span>,
+        zoomControlsHost,
       )}
       {hovered && (
         <div

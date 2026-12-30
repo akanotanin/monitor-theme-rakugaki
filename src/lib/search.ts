@@ -2,8 +2,9 @@ import type { Node } from "@/lib/api"
 // ★相对路径（不是 `@/lib/globe`）：src/lib 下的单测是 `node xxx.test.ts` 直接跑的
 // （Node 自己剥类型），而 Node 不认 tsconfig 里那个 `@/` 别名 —— 值导入一律写相对路径，
 // 类型导入保留别名（会被剥掉，不影响运行）。本仓库已有的 lib 互引用也都是这么写的。
-import { regionOf } from "./globe.ts"
-import { CITY_HINTS } from "./world.ts"
+import { continentOf, regionOf } from "./globe.ts"
+import { remarkChips } from "./notes.ts"
+import { CITY_HINTS, CONTINENT_LABEL, COUNTRY_CONTINENT } from "./world.ts"
 
 /**
  * 顶栏右上角那个搜索框的口径：一台机器只要**名称 / 地区 / 系统**里有一处命中就算中。
@@ -21,18 +22,27 @@ import { CITY_HINTS } from "./world.ts"
  *      访客打「东」「东京」「TYO」一样搜得到；
  *   ② 国家：`WORD_FAMILIES` 里一族一族写着（`["日本","japan","jpn","jp"]`），节点的国家码
  *      会把它那一族的词都摊进可搜文本里，于是两个方向都通；
- *   ③ 洲/大区：`["欧洲","europe","eu"]` 这样的族，另配一张 `AREA_CODES`（洲 → 国家码）——
- *      站长没写分组、机器在德国，搜「欧洲」也要能捞出来。
+ *   ③ 洲/大区：`["欧洲","europe","eu"]` 这样的族，另配一张 `AREA_CODES`（洲/大区 → 国家码）——
+ *      站长没写分组、机器在德国，搜「欧洲」也要能捞出来。其中六个洲的国家码**从洲筛选那张
+ *      `COUNTRY_CONTINENT` 现推**（单一来源）：地球把土耳其归欧洲、把巴拿马归北美，搜「欧洲」
+ *      「北美」也必须是同一口径，不能地球筛得到、搜索却搜不到。`AREA_CODES` 只额外补
+ *      跨洲大区（中东）。
  *
- * 短码（≤3 个拉丁字符，如 `de`/`jp`/`eu`）按**词边界**匹配，其余按子串：不然「欧洲」展开出来的
- * `de` 会把每台跑 Debian 的机器都算成欧洲的（实测过这个假命中）。访客自己打的那串词仍按子串，
- * 所以 `deb` 照样能搜到 `Debian`。
+ * 短码（≤3 个拉丁字符，如同族词里的 `de`/`jp`/`us`）按**词边界**匹配，其余按子串：不然搜「德国」
+ * 展开出来的 `de` 会把每台跑 Debian 的机器都算成德国的（实测过这个假命中）。访客自己打的那串词
+ * 仍按子串，所以 `deb` 照样能搜到 `Debian`。
  *
  * 关键词按空白（半角/全角都认）拆开，**全都要命中**（AND）：`东京 debian` 这样把地区与系统
  * 叠起来写，命中数会一路收窄到那一台。大小写不敏感（`debian` / `DEBIAN` 等价）。
  *
- * 不匹配的就这些以外的字段（价格、到期、CPU 型号、备注……）：搜索结果要能对上页面上看得见
- * 的那三样，搜到一台却看不出它为什么中，比搜不到更让人困惑。
+ * 不匹配的就这些以外的字段（价格、到期、CPU 型号……）：搜索结果要能对上页面上看得见
+ * 的那几样，搜到一台却看不出它为什么中，比搜不到更让人困惑。
+ *
+ * ★**备注是显式开关**（`searchNodes(..., { remarks: true })`，2026-12-24）：备注徽标只在
+ * 某些卡片形态与「备注显示位置」下才摊在卡面上（detailed / classic / latency / wide，
+ * 且 remarksOnCards；plain 与 compact 的行里没有）—— 所以由调用方（App）按当前档传这个
+ * 开关，卡面看得见备注才收进搜索；卡面不摊备注的档搜不到它们。命中处同样在备注徽标上描色
+ * （RemarkChips 里走 TextHighlight）。私有两枚随登录态下发，匿名访客手上根本没有这个字段。
  */
 export type SearchResult = {
   /** 命中之后该显示的那几台；没在搜时就是原样。 */
@@ -101,7 +111,10 @@ const WORD_FAMILIES: string[][] = [
   ["乌克兰", "ukraine", "ua"],
   ["罗马尼亚", "romania", "ro"],
   ["俄罗斯", "russia", "ru"],
-  ["美国", "usa", "america", "united states", "us"],
+  // ★ 美国族里**不能**放裸 `america`：它是 north/south/latin america 的子串，会把加拿大、巴西、
+  //   智利…整片美洲都算成「美国」（2026-12-30 二审实测 11 台美洲机全中）。访客手打 america 仍按
+  //   原样子串命中，只是不再由「美国/usa」扩散出来（全美洲请分别搜北美/南美）。
+  ["美国", "usa", "united states", "us"],
   ["加拿大", "canada", "ca"],
   ["墨西哥", "mexico", "mx"],
   ["巴西", "brazil", "br"],
@@ -113,19 +126,20 @@ const WORD_FAMILIES: string[][] = [
 
 /**
  * 洲/大区 → 国家码：搜「欧洲」时，**没写分组**但机器在德/荷/英/法的也要中。
- * 只列这台主题认识的国家（地球那张 `COUNTRY_LL` 加上常见的那几个）；不认识的国家
- * 就只剩它自己的码可搜 —— 这里不硬猜。
+ * 六个洲的名单**不住在这里** —— 从 world.ts 的 `COUNTRY_CONTINENT` 现推（与地球洲筛选同一口径，
+ * 漏一个国家或土耳其这类跨洲口径漂了，两边会同时变）；这里只补跨洲、跨大区的额外归类（中东）。
  * 美西/美东那种一国之内的分区**不进这张表**：它们只按字面（分组名）匹配，
  * 不然搜「美西」会把全美国的机器都算进来。
  */
+const CONTINENT_CODES: Record<string, string[]> = (() => {
+  const out: Record<string, string[]> = {}
+  for (const [code, key] of Object.entries(COUNTRY_CONTINENT)) (out[CONTINENT_LABEL[key]] ??= []).push(code.toLowerCase())
+  return out
+})()
 const AREA_CODES: Record<string, string[]> = {
-  欧洲: ["de", "nl", "gb", "fr", "es", "it", "pl", "se", "no", "fi", "dk", "ch", "at", "cz", "ie", "ua", "ro", "ru"],
-  亚洲: ["jp", "hk", "tw", "sg", "kr", "cn", "my", "th", "vn", "ph", "id", "in", "ae", "il"],
-  中东: ["ae", "il", "tr"],
-  北美: ["us", "ca", "mx"],
-  南美: ["br", "ar"],
-  大洋洲: ["au", "nz"],
-  非洲: ["za"],
+  ...CONTINENT_CODES,
+  // 跨洲/跨大区归类：表里西亚国家都算中东（埃及按洲表归非洲，不算中东）。
+  中东: ["ae", "sa", "qa", "kw", "bh", "om", "il", "jo", "tr"],
 }
 
 /** 族里所有**带空格**的词（`west us` / `hong kong` / `north america`…）——拆词时要护着它们。 */
@@ -187,10 +201,18 @@ export function searchTerms(query: string): string[] {
   return whole.split(/\s+/).filter(Boolean)
 }
 
+export type SearchOptions = {
+  /** 把卡面可见的备注（私有在前、公有在后，见 @/lib/notes 的 remarkChips）也收进搜索文本。 */
+  remarks?: boolean
+  /** 这一档卡面最多摊几枚备注（宽卡底注只画前 3 枚）：搜索只收看得见的那些，超出部分不命中。 */
+  remarkLimit?: number
+}
+
 /** 一台机器**能被搜到的全部文本**（小写）。导出它是为了让单测逐字钉住都收了哪些字段。 */
-export function searchText(node: Node): string {
+export function searchText(node: Node, opts?: SearchOptions): string {
   const region = regionOf(node)
   const code = (node.country || "").trim().toUpperCase()
+  const zone = region ? continentOf(region) : null
   return [
     node.name,
     node.group ?? "",
@@ -201,11 +223,15 @@ export function searchText(node: Node): string {
     ...familyWordsOf(code),
     // 这个码落在哪些洲里（含英文写法）：搜「欧洲」「north america」也要中，哪怕站长没写分组。
     ...areasOf(code),
+    // 表外国家码 + 城市线索（regionOf 兜出了落点）：洲由 continentOf 从落点/国家表得出 ——
+    // 与地球洲筛选同一口径，地球筛得到的那台，搜洲名也要搜得到。
+    ...(zone ? familyWordsOf(CONTINENT_LABEL[zone]) : []),
     // 这个城市的中文写法（东京/東京、圣何塞…）：站长用英文给机器起名时，访客打「东」也要中。
     ...cjkOfCity(region?.city ?? ""),
     // 城市只认得出英文名（CITY_HINTS 的第三项）——中文城市名本来就在名称/分组里，上面已经收了。
     region?.label ?? "",
     region?.city ?? "",
+    ...(opts?.remarks ? remarkChips(node).slice(0, opts.remarkLimit).map((c) => c.text) : []),
   ]
     .filter(Boolean)
     .join(" ")
@@ -220,25 +246,35 @@ function matchesWord(text: string, word: string): boolean {
 
 /**
  * 一个关键词对应的一组匹配器：**原样**那一枚排在最前（访客打的词永远按子串匹配，
- * 于是 `deb` 照样命中 `Debian`），后面是展开出来的同族词、洲内国家码与城市名（按上面那条规则）。
+ * 于是 `deb` 照样命中 `Debian`），后面是展开出来的同族词与城市名（按上面那条规则）。
  * 这一组之间是「或」的关系，词与词之间是「且」。
+ *
+ * ★ 以前这里还会把「洲名 → 洲内国家码」摊成一堆短码匹配器（搜「亚洲」就加上 `am`/`in`/`id`…）。
+ *   2026-12-30 补全洲表后实测这招会误伤：「Frankfurt am Main」里的单词 `am` 命中亚美尼亚码 `AM`
+ *   → 搜「亚洲 / asia」把法兰克福的机器也捞出来。其实每台机器的可搜文本里已经由 `areasOf(code)`
+ *   摊进了本洲的名字（洲名/英文/缩写），短码匹配器纯属多余，已删；只保留同族词与城市名。
  */
-function matchersFor(term: string): ((text: string) => boolean)[] {
+type Matcher = (_node: Node, text: string) => boolean
+
+function matchersFor(term: string): Matcher[] {
   const t = term.toLowerCase()
-  const out: ((text: string) => boolean)[] = [(text) => text.includes(t)]
+  const out: Matcher[] = [(_node, text) => text.includes(t)]
   const extra = new Set<string>()
   // ① 同族词（国家 / 洲 / 大区）
   for (const word of familyWordsOf(t)) extra.add(word)
-  // ② 洲名 → 国家码
-  for (const [area, codes] of Object.entries(AREA_CODES)) {
-    if (familyWordsOf(area).includes(t)) for (const code of codes) extra.add(code)
-  }
-  // ③ 城市：名字 / 中文写法 / 三字码，**前缀也算**（`tok`、`TY` → 东京；`东` → 东京、`圣` → 圣何塞）
+  // ② 城市：名字 / 中文写法 / 三字码，**前缀也算**（`tok`、`TY` → 东京；`东` → 东京、`圣` → 圣何塞）
   for (const city of CITY_ALIASES) {
     if (city.aliases.some((alias) => isCityPrefix(alias, t))) extra.add(city.name.toLowerCase())
   }
   extra.delete(t)
-  for (const word of extra) out.push((text) => matchesWord(text, word))
+  for (const word of extra) {
+    // ★ 二字国家码只能撞在 node.country 上，不能拿整段文本做词边界匹配：`in` / `no` / `it` / `my` /
+    //   `de` 这些同族短码会把名字里的普通英文词（Backup **in** Tokyo、**No**.1 Box、**IT**-Support、
+    //   **my** server、Rio **de** Janeiro）算成对应国家（2026-12-30 三审实测一搜就中）。国家字段本来
+    //   就在 searchText 里、且国家正常时中文/英文国名那几枚长词照旧按文本命中，所以短码只认字段值。
+    if (/^[a-z]{2}$/.test(word)) out.push((node) => (node.country || "").trim().toLowerCase() === word)
+    else out.push((_node, text) => matchesWord(text, word))
+  }
   return out
 }
 
@@ -275,16 +311,16 @@ export function highlightRanges(text: string, terms: string[]): [number, number]
 }
 
 /** 按关键词收窄一组节点。空词＝没在搜（原样返回，连数组都不必重建）。 */
-export function searchNodes(nodes: Node[], query: string): SearchResult {
+export function searchNodes(nodes: Node[], query: string, opts?: SearchOptions): SearchResult {
   const terms = searchTerms(query)
   if (terms.length === 0) {
     return { shown: nodes, query, terms, active: false, hit: nodes.length, total: nodes.length }
   }
   const matchers = terms.map(matchersFor)
   const shown = nodes.filter((node) => {
-    const text = searchText(node)
+    const text = searchText(node, opts)
     // 词之间「且」：每个词那一组里命中一枚就算这个词过了。
-    return matchers.every((group) => group.some((match) => match(text)))
+    return matchers.every((group) => group.some((match) => match(node, text)))
   })
   return { shown, query, terms, active: true, hit: shown.length, total: nodes.length }
 }

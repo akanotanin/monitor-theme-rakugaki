@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type ComponentType, type ReactNode } from "react"
+import { FOREVER } from "@/lib/format"
 
 /**
  * 进度条只在读数**明显变化（≥3 个百分点）**时才走 500ms 过渡。
@@ -60,6 +61,9 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
   // 阈值 85% 是四条共用的——CPU 跑满和硬盘写满，对访客是同一句话「这台机器吃紧了」。
   const hot = pct !== null && filled >= 85
   const smooth = useBarTransition(filled)
+  // 「没有读数」（上线未上报 / 从未接入）与「没有上限」（流量 ∞）都走 pct=null：
+  // 前者画虚线空槽 + 弱化「—」，后者仍是一条普通的纸面空槽 + 墨色「∞」（那是有效读数，不是缺数）。
+  const missing = !valid && empty !== FOREVER
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
@@ -67,11 +71,17 @@ export function Meter({ label, pct, foot, empty = "—", icon: Icon, plain = fal
           {Icon && <Icon className="size-3 shrink-0" />}
           <span className="truncate">{label}</span>
         </span>
-        <span className="tnum text-xs font-medium">
-          {valid ? `${filled < 10 ? filled.toFixed(1) : filled.toFixed(0)}%` : empty}
+        <span className={`tnum text-xs ${missing ? "font-normal text-muted-foreground" : "font-medium"}`}>
+          {/* ★先取整再判档：原先判的是**未取整**的 filled，于是 9.96 走
+              一位小数印成「10.0%」、10.04 走零位印成「10%」—— 同一个数值档两种写法，还多出
+              一位没意义的有效数字。判据与显示值用同一个数。 */}
+          {valid ? (() => { const r = Math.round(filled * 10) / 10; return `${r < 10 ? r.toFixed(1) : Math.round(r).toFixed(0)}%` })() : empty}
         </span>
       </div>
-      <div className={`sk-bar w-full${plain ? " my-1.5 h-1.5" : " mt-2 h-2.5"}${hot ? " sk-bar-hot" : ""}`}>
+      <div
+        data-empty={missing ? "1" : undefined}
+        className={`sk-bar w-full${plain ? " my-1.5 h-1.5" : " mt-2 h-2.5"}${hot ? " sk-bar-hot" : ""}${missing ? " sk-bar-empty" : ""}`}
+      >
         <div className={`sk-bar-fill h-full${smooth ? " sk-bar-smooth" : ""}`} style={{ width: `${filled}%` }} />
       </div>
       <div className={`tnum truncate text-muted-foreground${plain ? " text-[11px]" : " mt-1.5 text-xs"}`}>{foot}</div>

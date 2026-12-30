@@ -98,49 +98,74 @@ function Block({ icon: Icon, title, hint, detail, wide = false, children }: {
     const pop = popRef.current
     const host = ref.current
     if (!pop || !host) return
+    // 只挪位置、不碰 maxHeight：滚动时若把 maxHeight 先松开再压回去，浮层里那节
+    // DetailScroll 会瞬间展开（不再溢出）→ 浏览器把 scrollTop 夹回 0 —— 滚到底时
+    // 最后一行又被弹回顶（verify_many_nodes 实测踩到）。所以贴位置与量高度分开：
+    //   · place()：改 left/top（fixed 坐标），纯几何、零副作用；
+    //   · fit()：开浮层 / 内容长高 / 窗口缩放时才重新量高度上限（会先松开 maxHeight）。
+    // ★横向选边（2026-11-21 三审 / 2026-12-20 四审）：浮层是 `w-max`，按块的实际位置
+    //   挑边——优先左对齐；左边放不下试右对齐；两边都放不下就夹进视口留 8px。
+    // ★`position: fixed`（2026-12-24）：手机档概览卡片是一条横向滑动的条带，
+    //   `overflow-x: auto` 会把 absolute 浮层裁在条带那一行的高度里（弹出来只露半截）。
+    //   fixed 以视口为坐标，不被条带裁、也不必把浮层搬出 Block（悬停 / 焦点 /
+    //   outside-click 那几套判据照旧）。
+    const place = () => {
+      const box = host.getBoundingClientRect()
+      const pad = 8
+      const vw = window.innerWidth
+      const w = pop.offsetWidth
+      const maxLeft = Math.max(pad, vw - pad - w)
+      const leftIfLeft = box.left
+      const leftIfRight = box.right - w
+      const fitsLeft = leftIfLeft >= pad && leftIfLeft <= maxLeft
+      const fitsRight = leftIfRight >= pad && leftIfRight <= maxLeft
+      const left = fitsLeft ? leftIfLeft : fitsRight ? leftIfRight : Math.min(Math.max(pad, leftIfLeft), maxLeft)
+      pop.style.left = `${Math.round(left)}px`
+      pop.style.right = "auto"
+      pop.style.top = `${Math.round(box.bottom)}px`
+      pop.style.bottom = "auto"
+    }
     const fit = () => {
+      // 明细那节可能已经被用户滚到一半（多机浮层）：先记下 scrollTop，量完还回去 ——
+      // 临时松开 maxHeight 那一刻它会瞬间展开、浏览器把 scrollTop 夹回 0（同滚动复位那条）。
+      const scroller = pop.querySelector<HTMLElement>("[data-detail-scroll]")
+      const keepTop = scroller?.scrollTop ?? 0
       pop.style.maxHeight = "none"                   // 先按自然高度量（CSS 那道上限先让开）
       const natural = pop.offsetHeight
       const box = host.getBoundingClientRect()
       const room = Math.round(window.innerHeight - box.bottom - 8)   // 留 8px 别贴着屏幕边
       const want = Math.min(natural, 384, Math.round(window.innerHeight * 0.6))
-      pop.style.maxHeight = `${Math.max(120, Math.min(want, room))}px`
-      // ★2026-12-20 与 jikasei 1.39 同步：横向也要夹。浮层是 `w-max` 的绝对定位盒，默认
-      //   `left-0`：卡片靠右或窄屏（<320/360/375）时右边会溢出视口（实测 320 宽下右沿
-      //   322、页面横向滚 1px；右半列的浮层更夸张）。按卡片实际位置挑锚边：左右都放得下
-      //   就靠左（保持原观感），左边放不下而右边放得下就靠右，两边都放不下就硬贴左 8px。
-      //   类里带 `left-0`，所以挑定一边时另一边必须写 auto，否则会被拉成左右都钉住。
-      const pad = 8
-      const vw = window.innerWidth
-      const w = pop.offsetWidth
-      const leftIfLeft = box.left
-      const leftIfRight = box.right - w
-      const fitsLeft = leftIfLeft >= pad && leftIfLeft + w <= vw - pad
-      const fitsRight = leftIfRight >= pad
-      if (fitsLeft) {
-        pop.style.right = "auto"
-        pop.style.left = "0px"
-      } else if (fitsRight) {
-        pop.style.left = "auto"
-        pop.style.right = "0px"
-      } else {
-        pop.style.right = "auto"
-        pop.style.left = `${Math.round(pad - box.left)}px`
-      }
+      // 下限 120px：再挤也比「整块看不见」强（120px 还能露出表头 + 两行 + 尾巴的开头）。
+      const next = `${Math.max(120, Math.min(want, room))}px`
+      if (pop.style.maxHeight !== next) pop.style.maxHeight = next
+      place()
+      if (scroller && scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop
     }
     fit()
-    let pending = 0
-    const schedule = () => {
-      if (pending) return
-      pending = requestAnimationFrame(() => { pending = 0; fit() })
+    // 行往里加（峰值一台一台回来）时浮层高度会变 —— 重新量一次。用 rAF 排队再量：
+    // 回调里改高度会再触发一次通知，直接同步改容易踩「ResizeObserver loop」。
+    let queued = 0
+    const requeueFit = () => {
+      if (queued) return
+      queued = requestAnimationFrame(() => { queued = 0; fit() })
     }
-    const mo = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null
-    mo?.observe(pop, { childList: true, subtree: true, characterData: true })
-    window.addEventListener("resize", schedule)
+    let queuedPlace = 0
+    const requeuePlace = () => {
+      if (queuedPlace) return
+      queuedPlace = requestAnimationFrame(() => { queuedPlace = 0; place() })
+    }
+    const ro = new ResizeObserver(requeueFit)
+    ro.observe(pop)
+    // 横向条带滚动 / 页面滚动时 fixed 浮层不会自己跟 —— 捕获阶段接 scroll（scroll 不冒泡，
+    // 但捕获能拿到条带与页面的滚动）；只 place、不动高度。窗口缩放才重新 fit。
+    window.addEventListener("scroll", requeuePlace, true)
+    window.addEventListener("resize", requeueFit)
     return () => {
-      if (pending) cancelAnimationFrame(pending)
-      mo?.disconnect()
-      window.removeEventListener("resize", schedule)
+      ro.disconnect()
+      if (queued) cancelAnimationFrame(queued)
+      if (queuedPlace) cancelAnimationFrame(queuedPlace)
+      window.removeEventListener("scroll", requeuePlace, true)
+      window.removeEventListener("resize", requeueFit)
     }
   }, [open])
   return (
@@ -195,7 +220,8 @@ function Block({ icon: Icon, title, hint, detail, wide = false, children }: {
         <span
           ref={popRef}
           data-budget-detail=""
-          className={`${wide ? "traffic-detail max-w-[min(22rem,calc(100vw-2rem))]" : "budget-detail max-w-[min(15rem,calc(100vw-2rem))]"} sk-pop absolute left-0 top-full z-20 flex w-max flex-col text-xs`}
+          /* 位置由上面 fit() 在 layout effect 里写死（fixed + 视口坐标；首帧前就摆好）。 */
+          className={`${wide ? "traffic-detail max-w-[min(22rem,calc(100vw-2rem))]" : "budget-detail max-w-[min(15rem,calc(100vw-2rem))]"} sk-pop fixed z-20 flex w-max flex-col text-xs`}
         >
           {detail}
         </span>
@@ -293,7 +319,7 @@ function Big({ children }: { children: ReactNode }) {
       document.fonts?.removeEventListener?.("loadingdone", onDone)
     }
   }, [children])
-  return <div ref={ref} className="tnum mt-2 truncate text-[22px] leading-tight font-medium">{children}</div>
+  return <div ref={ref} className={`tnum mt-2 truncate text-[22px] leading-tight ${children === "—" ? "font-normal text-muted-foreground" : "font-medium"}`}>{children}</div>
 }
 
 /** 一块读数底下那行小字（卡片两端对齐时它落在下沿）。 */
@@ -383,8 +409,10 @@ function Sparkline({ series }: { series: { rx: number; tx: number }[] }) {
   )
 }
 
-/** 「节点」那块读数：在线 / 总数 + 离线台数。两副面孔共用，块本身一模一样。 */
-function NodesBlock({ fleet, searching = false }: { fleet: Fleet; searching?: boolean }) {
+/** 「节点」那块读数：在线 / 总数 + 离线台数。两副面孔共用，块本身一模一样。
+ *  `alertOffline`：有「接过但掉线」的机器才把台数染珊瑚红；全是从未接入的新节点时
+ *  照旧用弱化灰——与紧凑表的「离线 / 未接入」分法保持同一口径。 */
+function NodesBlock({ fleet, searching = false, alertOffline = false }: { fleet: Fleet; searching?: boolean; alertOffline?: boolean }) {
   const offline = fleet.total - fleet.online
   return (
     <Block icon={Server} title="节点">
@@ -394,7 +422,9 @@ function NodesBlock({ fleet, searching = false }: { fleet: Fleet; searching?: bo
       </Big>
       <Foot>
         {/* 「一台都没有」有两种成因，说法得分开：站点本来就没有节点，还是搜索把当前那批全筛掉了。 */}
-        {fleet.total === 0 ? (searching ? "没有匹配的节点" : "还没有节点") : offline === 0 ? "全部在线" : `${offline} 台离线`}
+        {fleet.total === 0 ? (searching ? "没有匹配的节点" : "还没有节点") : offline === 0 ? "全部在线" : alertOffline ? (
+          <span className="font-medium text-[var(--destructive)]">{offline} 台离线</span>
+        ) : `${offline} 台离线`}
       </Foot>
     </Block>
   )
@@ -415,6 +445,9 @@ function BusiestBlock({ fleet }: { fleet: Fleet }) {
 
 export function SummaryCards({ nodes, group, finance = false, searching = false }: { nodes: Node[]; group: string | null; finance?: boolean; searching?: boolean }) {
   const fleet = summarize(nodes)
+  // 有接过但掉线的机器才用红字报台数；全是从未接入的新节点时保持弱化灰。
+  // 判据与 NodeCard 的 deployed() 同一套（cpu_cores/mem_total > 0），这里不 import 组件。
+  const alertOffline = nodes.some((node) => !node.online && (node.cpu_cores > 0 || node.mem_total > 0))
   // 每日汇率（lib/fx.ts）：新鲜缓存 ∪ 内置表起步，拉到新的在后台无缝换上——只调一次，
   // 两个数（budget 与 note）共用同一份快照，文案与数字不许说岔。
   const fx = useFx()
@@ -435,7 +468,11 @@ export function SummaryCards({ nodes, group, finance = false, searching = false 
   const remainingNote = `${remainingRule}。${note}`
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    /* 版式：`sm` 起两列、`xl` 起四列；**手机档是一条横向滑动的条带**（.summary-strip，见
+       index.css）——四张卡在 390×844 里竖着摞要 464px，把第一张节点卡推到 1057px（要滑一屏
+       才看得到机器）。条带只占一张卡高（~110px），且每张卡仍是完整宽度（两列数字不截断）。
+       `sm` 起回到原来的网格（两列 / 四列）。 */
+    <div className="summary-strip">
       {finance ? (
         <>
           {/* 第一张卡：月度预算 + 剩余价值。两个数都是把各站的账按固定汇率折成人民币后相加，
@@ -455,14 +492,14 @@ export function SummaryCards({ nodes, group, finance = false, searching = false 
 
           {/* 第二张卡：节点 + 最忙节点，与上面同一套排法——两块读数分居卡片两端。 */}
           <Pair>
-            <NodesBlock fleet={fleet} searching={searching} />
+            <NodesBlock fleet={fleet} searching={searching} alertOffline={alertOffline} />
             <BusiestBlock fleet={fleet} />
           </Pair>
         </>
       ) : (
         <>
           <Tile>
-            <NodesBlock fleet={fleet} searching={searching} />
+            <NodesBlock fleet={fleet} searching={searching} alertOffline={alertOffline} />
           </Tile>
 
           <Tile>

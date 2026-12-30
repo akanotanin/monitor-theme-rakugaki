@@ -82,6 +82,10 @@
   --grid: rgba(20, 20, 19, .045);
   --ok: #4f7a42;
   --warn: #9a7020;
+  /* 琥珀色**文字**专用：--warn(#9a7020) 在纸底上只有 4.2:1，达不到小字 AA 的 4.5。
+     压暗到 #835d17（纸底 5.6:1 / 卡片底 5.1:1），只给到期、等待上报这类 11~12px 读数用；
+     进度条、针、离线点仍用 --warn 那支亮度。暗色下沿用 --warn（8.4:1）。 */
+  --warn-ink: #835d17;
   /* 节点地球那三块颜色（见文件末尾的 .globe-*）：海面、陆地的淡染与圆盘边缘的暗影。
      取值照本站的纸/墨/便签一套 —— 海面用 --fill-sky 那支蓝、陆地用 --fill-oat 那支米，
      圆盘边缘用墨（不是黑），这样它与卡片、便签是同一副纸感。 */
@@ -200,6 +204,7 @@
   --grid: rgba(240, 238, 230, .04);
   --ok: #8db57c;
   --warn: #d6ae5c;
+  --warn-ink: var(--warn);
   /* 暗色的地球三块：色相与亮色同一套（海面偏蓝、陆地偏暖），按暗色便签那几支取值。 */
   /* 暗色同理：原 0.42 的陆地与海面合成后只差 12.0（80.3 对 68.3），暗底上更分不出陆海；
      提到 0.50 后差 20.3（88.5 对 68.2）。暗色里**陆地比海面亮**（亮色里相反）——
@@ -289,6 +294,7 @@
   --color-tape: var(--tape);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -676,6 +682,17 @@
 .globe-stem { fill: none; stroke: var(--foreground); stroke-width: 0.75; }
 /* 针是空心的琥珀色圆环：只表示"这里有一台"，不表示在线与否 —— 在线/离线在下面的卡片里有话说。 */
 .globe-pin { fill: none; stroke: var(--warn); stroke-width: 1.15; }
+/* 地区行 / 针悬停联动（与 jikasei 1.40 同口径，手绘皮肤下颜色走同一支琥珀）：
+   对应的针加粗、标签提亮，其余针淡出（只在有 hot 时才生效，静止时保持原像素）。 */
+.globe-pin-group { transition: opacity 0.18s ease; }
+.globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.21; }
+/* 洲筛选：选中某洲时，其余洲的针压暗；悬停/聚焦/选中的那枚（data-hot）要亮回全不透明
+   —— data-zone-dim 不能盖过 hot，否则焦点环与悬停高亮停在 0.28 几乎看不见。 */
+.globe-pin-group[data-zone-dim="1"]:not([data-hot="1"]) { opacity: 0.28; }
+.globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.1; }
+.globe-pin-group[data-hot="1"] .globe-stem { stroke: var(--warn); stroke-width: 1.1; }
+.globe-pin-group[data-hot="1"] .globe-label { fill: var(--foreground); font-weight: 700; }
+.globe-pin-group[data-hot="1"] .globe-count { font-size: 7.8px; }
 .globe-selected-ring { fill: none; stroke: var(--foreground); stroke-width: 1.2; stroke-dasharray: 2 2; }
 .globe-selected-core { fill: var(--foreground); stroke: var(--card); stroke-width: 1.4; }
 /* 标签底下垫一道卡片底色的描边（paint-order: stroke）：引线从文字后面穿过去时
@@ -695,6 +712,10 @@
   font-size: 8.8px;
   letter-spacing: 1.4px;
 }
+/* 暗色地球：针的高亮/淡出各压低一档（暗底上 0.21 已经太飘）；点亮的针再粗 0.3。 */
+.dark .globe-atlas[data-hot-region] .globe-pin-group:not([data-hot="1"]) { opacity: 0.16; }
+.dark .globe-pin-group[data-zone-dim="1"]:not([data-hot="1"]) { opacity: 0.22; }
+.dark .globe-pin-group[data-hot="1"] .globe-pin { stroke-width: 2.4; }
 
 .globe-side {
   display: grid;
@@ -708,8 +729,26 @@
 @media (min-width: 900px) {
   .globe-side { border-top: 0; border-left: 1.5px dashed var(--line-strong); }
 }
-.globe-side-title { grid-column: 1 / -1; color: var(--muted-foreground); }
+.globe-side-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.globe-side-title { grid-column: auto; min-width: 0; color: var(--muted-foreground); }
+.globe-side-hint {
+  flex: none;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, SFMono-Regular, "IBM Plex Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .globe-reg {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -723,8 +762,67 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
-.globe-reg:hover { color: var(--foreground); }
+.globe-reg:hover,
+.globe-reg[data-hot="1"] { color: var(--foreground); }
+/* 悬停 / 选中联动的高亮：一行琥珀底 + 细琥珀圈（负外边距让底色贴到行的边缘而字不动）。 */
+.globe-reg[data-hot="1"] {
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 34%, transparent);
+}
+.globe-reg:hover b,
+.globe-reg[data-hot="1"] b { color: var(--warn-ink); }
+.dark .globe-reg[data-hot="1"] {
+  background: color-mix(in srgb, var(--warn) 24%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 56%, transparent);
+}
+/* 洲筛选条：原来独占一行的「全部」并进这条条里 —— 全部 + 出现过的各洲排成一行。
+   每格贴内容宽，不再吃 .globe-reg 的整宽。样式与 .sk-chip 同一支笔：1.5px 墨线圆角小片，
+   选中盖墨底纸字（整块面板里唯一的强锚点）。七格合计实测 ~311px，390 / 桌面都单行排得下，
+   ≤374 的窄机收紧 gap / 内边距；900 起桌面侧栏太窄时 flex-wrap 折行（不裁字、无横滚）。
+   格子 ::before 命中区上下各撑 4px（手机 39px 高）。 */
+.globe-zones {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 5px;
+}
+.globe-zone {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 5px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-chip);
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.globe-zone::before { content: ""; position: absolute; inset: -4px 0; border-radius: inherit; }
+.globe-zone:hover { color: var(--foreground); border-color: var(--stroke); }
+.globe-zone:focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.globe-zone b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
+.globe-zone[aria-pressed="true"] {
+  background: var(--stroke);
+  border-color: var(--stroke);
+  color: var(--paper);
+  font-weight: 600;
+  box-shadow: 1.5px 1.5px 0 var(--line-strong);
+}
+.globe-zone[aria-pressed="true"] b { color: var(--paper); }
 /* ★ 地区行撑到 32（≈7mm）**只留给窄屏**：面板在那里是上下两段、手指操作，20px（4mm）
    点不准（WCAG 2.2 的硬线是 24）。桌面用鼠标 —— 站长 2026-10-07 看过桌面之后说
    「电脑端的地区显示改回原来那样」，于是这里按 900px 那道坎分开：桌面维持原来的行高
@@ -732,9 +830,12 @@
    命中区不会叠到邻居身上（撑高后命中 40，正好等于行高 32 + 行距 8）。 */
 @media (max-width: 899px) {
   .globe-reg { min-height: 32px; }
+  .globe-zone { min-height: 32px; padding-block: 0; }
 }
-/* 「全部」独占一整行：它是一条汇总（本分组一共几台），跟具体地区并排会读成"第一个地区"。 */
-.globe-reg-all { grid-column: 1 / -1; }
+@media (max-width: 374px) {
+  .globe-zones { column-gap: 3px; }
+  .globe-zone { padding-inline: 4px; }
+}
 /* 大机群时地区列表可能几十行：单独收进一个滚动区，别把整块面板撑成一堵墙
    （100 台实测 57 行 → 面板 845px 高）。上限对齐地球那一格：桌面 200、窄屏 232
    （约 5 行半，露半行给「还能滚」的提示）。列表本来就短的小机群看不出区别。
@@ -1204,3 +1305,114 @@ html.dark .ink-thumb {
 .tap-y-6::before { inset: -10px 0; }
 .globe-reg { position: relative; }
 .globe-reg::before { content: ""; position: absolute; inset: -4px 0; border-radius: 4px; }
+
+/* ---------------------------------------------------------------- 离线 / 等待首次上报
+
+   与同族主题同一套状态语言，落到手绘皮肤上：
+     · `.status-pill`：标题行右端的薄胶囊（离线珊瑚、等待上报琥珀），与备注徽标互斥 ——
+       有胶囊在场时备注让位（见 NodeCard / WideCard 的 inlineChips / hasPill）；
+     · `.sk-bar-empty`：没有读数时进度条保留原高度、外框改虚线并清空填充（「不知道」不该
+       被画成一条 0% 的实心空条；流量 ∞ 仍走普通空槽，不算缺数）；
+     · `.latency-frozen-note`：离线卡的延迟块挂在顶部分隔线上的「离线前记录」小签
+       （数值与走势线同时走弱化灰，见 LatencyPanel 的 frozen）。 */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  border: 1.5px solid transparent;
+  border-radius: var(--r-chip);
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+}
+.status-pill::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .85;
+  flex: none;
+}
+.status-pill[data-status-pill="offline"] {
+  color: var(--destructive);
+  border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+  background: color-mix(in oklab, var(--destructive) 8%, transparent);
+}
+.status-pill[data-status-pill="waiting"] {
+  color: var(--warn-ink);
+  border-color: color-mix(in oklab, var(--warn) 52%, transparent);
+  background: color-mix(in oklab, var(--warn) 10%, transparent);
+}
+
+.sk-bar-empty {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--stroke) 52%, transparent);
+  background: transparent;
+}
+.sk-bar-empty .sk-bar-fill { display: none; }
+
+.latency-frozen-note {
+  position: absolute;
+  top: -9px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 0;
+  background: var(--card);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+
+/* ---------------------------------------------------------------- 手机档概览条带
+
+   四张概览卡在窄屏原本竖着摞成一堵墙，把第一张节点卡推到屏幕外；换成一条横向 snap 滑动
+   条带：只占一张卡高，每张卡保持原宽（「今日流量 / 实时网速」并排的两个数不截断）。
+   · 负外边距 + 内边距让条带贴到屏幕两沿、第一/最后一张不贴边；
+   · 卷轴隐藏（与分组标签、顶栏图标带同一套）；
+   · 浮层在 Summary.tsx 是 position: fixed（不被条带的 overflow-x 裁掉）；
+   · sm（≥640px）起回到 2 列网格、xl（≥1280px）4 列 —— 与原来那两档断点一致。 */
+.summary-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0.75rem;
+  margin-inline: -1rem;
+  padding: 0 1rem 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 1rem;
+  scrollbar-width: none;
+}
+.summary-strip::-webkit-scrollbar { display: none; }
+.summary-strip > * {
+  flex: 0 0 272px;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+@media (min-width: 640px) {
+  .summary-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-inline: 0;
+    padding: 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .summary-strip > * { flex: none; }
+}
+@media (min-width: 1280px) {
+  .summary-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* 窄屏收起态那格方形（.search-field-wide）不是搜索框 —— 搜索在下面那一行。即使它残留
+   焦点也不该冒出 ×：36px 里 × 会与放大镜叠在一起。 */
+@media (max-width: 639px) {
+  .search-field-wide:focus-within .search-clear { display: none; }
+}

@@ -47,19 +47,20 @@ await new Promise((r) => server.listen(PORT, '127.0.0.1', r))
 const BASE = `http://127.0.0.1:${PORT}`
 
 const CHROME = findChrome()
-// 机器上常有别的 Chrome（用户自己的 + 别的测试实例），9995~10004 又和好几支护栏的端口段重着：
-// 起不来就换端口、换一个带时间戳的 profile 再来一次（与 verify_globe / verify_farm_entry 同款）。
-let chrome, dbg, wsUrl = null
-for (let attempt = 0; attempt < 2 && !wsUrl; attempt++) {
-  dbg = 10050 + Math.floor(Math.random() * 50)
+// ★ 前几轮偶发「Chrome 起不来」（rc=1、整批 sweep 变红，单独重跑又过）：调试端口随机撞车或
+//   复用 %TEMP%/appearance-<dbg> 被上一轮残留锁住。改成高位随机端口 + 每次唯一 profile，起不来重试。
+let chrome = null, wsUrl = null, dbg = 0
+for (let attempt = 0; attempt < 3 && !wsUrl; attempt++) {
+  dbg = 10000 + Math.floor(Math.random() * 2000) + attempt * 3
+  const profile = (process.env.TEMP || '/tmp').replace(/\\/g, '/') + `/appearance-${dbg}-${Date.now()}-${attempt}`
   chrome?.kill()
   chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${dbg}`, '--remote-allow-origins=*', '--no-first-run', '--disable-gpu',
-    '--hide-scrollbars', '--window-size=1280,900', '--user-data-dir=' + (process.env.TEMP || '/tmp') + '/appearance-' + dbg + '-' + Date.now(), 'about:blank'], { stdio: 'ignore' })
-  for (let i = 0; i < 100 && !wsUrl; i++) {
+    '--hide-scrollbars', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' })
+  for (let i = 0; i < 40 && !wsUrl; i++) {
     try { wsUrl = (await (await fetch(`http://127.0.0.1:${dbg}/json/list`)).json()).find((t) => t.type === 'page')?.webSocketDebuggerUrl } catch { /* 等它起来 */ }
-    if (!wsUrl) await sleep(300)
+    if (!wsUrl) await sleep(250)
   }
-  if (!wsUrl) console.log(`第 ${attempt + 1} 次启动 Chrome（端口 ${dbg}）没起来，换端口重试`)
+  if (!wsUrl) { try { chrome.kill() } catch { /* 已退 */ } await sleep(400); console.log(`第 ${attempt + 1} 次启动 Chrome（端口 ${dbg}）没起来，换端口重试`) }
 }
 if (!wsUrl) throw new Error('Chrome 起不来：先看看是不是堆了太多测试实例（按 --user-data-dir 前缀清一遍）')
 let id = 0

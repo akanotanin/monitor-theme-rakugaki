@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import { Check, Copy, Info } from "lucide-react"
+import { ChevronLeft, ChevronRight, Info } from "lucide-react"
 
 import { TimeChart } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Country, cycleText, deployed, expiryText, offlineSeconds, priceText, RemarkChips } from "@/components/NodeCard"
+import { Country, cycleText, deployed, expiryText, hasReported, nodeState, offlineSeconds, priceText, RemarkChips } from "@/components/NodeCard"
 import { api, type Node } from "@/lib/api"
 import {
   axisBytes, axisTop, baseOf, bytes, despike, cpuName, osName, rate, uptime,
@@ -185,7 +185,7 @@ function Fact({ label, value }: { label: string; value?: string | number | null 
   )
 }
 
-export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, remarkPlacement }: {
+export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, remarkPlacement, onPrev, onNext, prevLabel, nextLabel }: {
   node: Node
   /** 紧凑形态点开一行时的就地渲染：省掉身份行与规格，直接落在延迟上，高度写死。 */
   embedded?: boolean
@@ -195,6 +195,11 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
   historyDays?: number
   /** 「备注显示位置」：`embedded`（紧凑展开行）算「卡片」那一侧，整页详情那一块算「详情页」那一侧。 */
   remarkPlacement?: RemarkPlacement
+  /** 整页详情：按当前筛选后的列表顺序切上一台 / 下一台（← / → 键同效，见下面的 keydown）。 */
+  onPrev?: () => void
+  onNext?: () => void
+  prevLabel?: string | null
+  nextLabel?: string | null
 }) {
   // 这台机器的备注（见 @/lib/notes）：私有在前（仅自己可见）、公有在后，都拆成一枚枚小卡片。
   // 两处各取一次：整页详情那一块摊 `detailChips`（默认就摊，与列表卡片是同一串），而 `embedded`
@@ -240,9 +245,30 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
     else url.searchParams.delete("tab")
     history.replaceState({}, "", url)
   }
+  // 整页详情：← / → 在当前筛选后的节点列表里切上一台 / 下一台（2026-12-24）。
+  // 输入框 / 可编辑区 / 下拉里不抢键；带修饰键（浏览器前进后退等）也不抢。
+  useEffect(() => {
+    if (embedded || (!onPrev && !onNext)) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return
+      if (e.key === "ArrowLeft" && onPrev) {
+        e.preventDefault()
+        onPrev()
+      } else if (e.key === "ArrowRight" && onNext) {
+        e.preventDefault()
+        onNext()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [embedded, onPrev, onNext])
   // Each tab keeps its own range: a 7-day trend and a 1-hour trace answer
   // different questions.
   const [ranges, setRanges] = useState({ resources: 6, latency: 6 })
+  // 延迟图的「纵轴 − / + / 重置」按钮的落脚点（量程这一排右端，见 Chart 的 zoomControlsHost）。
+  const [zoomHost, setZoomHost] = useState<HTMLSpanElement | null>(null)
   // 可选窗口按保留天数生成（老 hub 按 7 天，结果与 1.15.x 那排逐字相同）。
   const RANGES = rangesFor(historyDays)
   const RANGES_FOR = { resources: RANGES, latency: RANGES }
@@ -295,6 +321,10 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
   }, [node.id, hours, tab])
 
   const m = node.metrics
+  const detailState = nodeState(node)
+  // 等待首次上报 / 未接入：没有读数，CPU 与今日流量不该印「0 核」「↓ 0 B · ↑ 0 B」；
+  // 接过、重连中（hasReported）保留 hub 记着的累计/月用量，照常显示。
+  const noReadings = detailState === "never" || (detailState === "waiting" && !hasReported(node))
   // One series per probe that reported, labelled from the names the samples
   // arrived with. Memoised, as are the two below: the node prop changes every few
   // seconds as live metrics arrive, and rebuilding the chart's data array on those
@@ -422,11 +452,38 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
       <>
       {/* 旗子在前、名字在后，与卡片上的次序一致。状态徽章与 agent 版本不在这行：
           在线时长已经并进下面的信息项，agent 版本对访客没有意义。
-          名字后那枚小按钮＝把机器名复制进剪贴板（站长自用的快捷，见 CopyName）。 */}
+          ★2026-12-24：原本贴在名字后的「复制机器名」按钮整个去掉了 —— 站长两次反馈它
+          突兀（先是不常驻也抢视线，改成悬停标题行才浮现后又发现点上一台/下一台时会跟着冒出来）。
+          名字本身可以选中 / 长按复制，也不需要多这一枚只在站长自用时才有用的图标。 */}
       <div className="flex items-center gap-2">
         <Country node={node} />
         <h2 className="font-display line-clamp-2 text-xl font-semibold tracking-[-.01em] sm:line-clamp-1" title={node.name}>{node.name}</h2>
-        <CopyName name={node.name} />
+        {/* 上一台 / 下一台（按当前筛选后的列表顺序）：按钮与 ← / → 键同一件事。
+            到头的那一侧按钮置灰（disabled，不进 Tab 序）。 */}
+        {(onPrev || onNext) && (
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onPrev}
+              disabled={!onPrev}
+              title={onPrev ? `上一台：${prevLabel ?? ""}（←）` : "已是列表第一台"}
+              aria-label={onPrev ? `上一台：${prevLabel ?? ""}` : "已是列表第一台"}
+              className="tap tap-y-6 grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-35"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onNext}
+              disabled={!onNext}
+              title={onNext ? `下一台：${nextLabel ?? ""}（→）` : "已是列表最后一台"}
+              aria-label={onNext ? `下一台：${nextLabel ?? ""}` : "已是列表最后一台"}
+              className="tap tap-y-6 grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-35"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </span>
+        )}
       </div>
 
       {/* One flat row of facts: what is left after the traffic figures moved
@@ -453,7 +510,11 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
         />
         <Fact
           label="CPU"
-          value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
+          value={
+            node.cpu_cores > 0
+              ? (node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`)
+              : "—"
+          }
         />
         <Fact
           label="内存 / 硬盘"
@@ -463,8 +524,12 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
               : "—"
           }
         />
-        {/* 今日流量同样是**这台机器自己的流量**，按商家进制写（hub 1.6.0 的 `traffic_base`）。 */}
-        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx, undefined, baseOf(node))} · ↑ ${bytes(node.day_tx, undefined, baseOf(node))}`} />
+        {/* 今日流量同样是**这台机器自己的流量**，按商家进制写（hub 1.6.0 的 `traffic_base`）。
+            等待首次上报 / 未接入没有读数，写「—」而不是「↓ 0 B · ↑ 0 B」（与卡片同一口径）。 */}
+        <Fact
+          label="今日流量"
+          value={noReadings ? "—" : `↓ ${bytes(node.day_rx, undefined, baseOf(node))} · ↑ ${bytes(node.day_tx, undefined, baseOf(node))}`}
+        />
         {/* 「在线时间」取代了原先标题行上那枚状态徽章。 */}
         <Fact label="在线时间" value={onlineFor(node)} />
         {/* 计费与到期（2026-10-14 站长要求回到详情页）：经典/延迟两档的 ⓘ 悬浮层退役后，
@@ -519,6 +584,12 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
               />
               削峰
             </label>
+          )}
+          {/* 延迟图的纵轴缩放（`纵轴 − +`，缩放过才多出「重置」）落在这排右端 ——
+              与量程按钮同一种无边框文字钮、同一行，不再以带框小方块浮在绘图区上。
+              Chart 用 portal 把自己的缩放控件送进这个宿主节点（见 zoomControlsHost）。 */}
+          {tab === "latency" && !embedded && (
+            <span ref={setZoomHost} data-zoom-controls="" className="ml-auto flex items-center" />
           )}
           {/* 备注在这一行右端：桌面（≥sm）**直接并排**在「完整详情 ›」左边（不新增行高），
               手机这一行放不下，收成一枚小图标 + 浮层（点开看全，点别处 / Esc 收起）。
@@ -660,6 +731,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
                   // 滚轮缩放延迟范围（2026-10-15 与 jikasei 同步）：光标在图上滚 = 收放 Y 轴、
                   // 双击复位。只开在整页详情——紧凑展开的图在列表里，滚轮要留给翻列表。
                   wheelZoom={!embedded}
+                  zoomControlsHost={embedded ? null : zoomHost}
                   label="节点延迟走势"
                   renderTooltip={(row) => (
                     <PingTooltip active label={row.ts} rowByTs={rowByTs} probes={shownProbes} smooth={smooth} style={style} />
@@ -759,10 +831,10 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           </Panel>
 
           {/* ★2026-10-30 站长要求加「进程」这张卡。数据只有**进程数**（hub 的实时汇报与历史桶
-              里都只有 `procs` 一个数，没有逐进程的列表/接口 —— 详见交付说明），所以这里画的是
-              进程总数的走势，口径与「TCP / UDP 连接」同款：计数不填面积、轴顶取窗口峰值。
+              里都只有 `procs` 一个数，没有逐进程的列表/接口），所以这里画的是进程总数的走势，
+              口径与「TCP / UDP 连接」同款：计数不填面积、轴顶取窗口峰值并补到 4 的倍数。
               标题右端那个数是当前值（与信息格里「N 进程」同源），方便一眼对照曲线末端。 */}
-          <Panel title={`进程 · ${m?.procs ?? "—"}`}>
+          <Panel title={m && typeof m.procs === "number" ? `进程 · ${m.procs}` : "进程"}>
             <TimeChart
               rows={metricRows}
               series={[{ key: "procs", name: "进程", color: "var(--chart-8)" }]}
@@ -819,46 +891,5 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
         </div>
       )}
     </div>
-  )
-}
-
-/**
- * 标题行右端那枚「复制机器名」（只长在整页详情上）：一键把名字取进剪贴板去 ssh 用 ——
- * 站长自用的快捷，所以刻意低调（小图标、悬停才浮出一层浅底，不与旁边的信息争视线）。
- *
- * 按下后换一枚对勾、悬停说明换成「已复制」，1.6 秒后回到原样（连点可重复复制）。
- * 剪贴板 API 只在安全上下文可用（https / localhost）；不可用时如实换成「复制失败」的
- * 说明文字，**不假装成功** —— 静态预览那种普通 http 场景走得到这一支。
- */
-function CopyName({ name }: { name: string }) {
-  const [state, setState] = useState<"idle" | "ok" | "fail">("idle")
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const copy = async () => {
-    let ok = false
-    try {
-      await navigator.clipboard.writeText(name)
-      ok = true
-    } catch {
-      ok = false
-    }
-    setState(ok ? "ok" : "fail")
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setState("idle"), 1600)
-  }
-  return (
-    <button
-      type="button"
-      data-copy-name=""
-      /* 命中区用**纵向型**（`tap-y-6`：上下各扩 10px → 24×44），不用四向的 tap-8：
-         详情页标题行这批控件（资源/网络延迟/量程段）的口径就是「横向不动」（四向外扩
-         会互相盖住，护栏量着「横向撑开 ±2px」），复制按钮跟着同一档才不会成为例外。 */
-      className="tap tap-y-6 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-      onClick={copy}
-      title={state === "ok" ? "已复制" : state === "fail" ? "复制失败" : "复制机器名"}
-      aria-label="复制机器名"
-    >
-      {state === "ok" ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </button>
   )
 }

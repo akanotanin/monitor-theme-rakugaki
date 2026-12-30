@@ -12,11 +12,11 @@ import { PageScrollRail } from "@/components/PageScrollRail"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, groupView, useNodes } from "@/lib/api"
-import { regionView } from "@/lib/globe"
+import { continentView, regionView } from "@/lib/globe"
 import { hasDetailRemarks } from "@/lib/notes"
 import { searchNodes } from "@/lib/search"
 import { hasGroupTabs, hasSummary, isBudgetLayout, useCardStyle, useGlobeVisible, useLocalFarm, useThemeConfig } from "@/lib/theme-config"
-import { isBeijingNight, resolveDark, type ThemeMode } from "@/lib/site-settings"
+import { isBeijingNight, remarksOnCards, resolveDark, type ThemeMode } from "@/lib/site-settings"
 import type { RemarkPlacement } from "@/lib/site-settings"
 import { FarmIcon } from "@/components/FarmIcon"
 
@@ -145,18 +145,19 @@ function DetailSkeleton({ hasRemarks = false, hasConnections = false, hasBilling
 //   刷新、收藏、分享都带着当时的筛选；详情页的地址同样带着它们（外加 `?tab=latency`），
 //   于是「后退 / 前进」在列表与详情之间来回时，每一屏连筛选一起复原——URL 是状态的唯一来源，
 //   内存只是它的一份镜像。只带**有值**的项：清掉筛选就回到干净的 `/`。
-type ListState = { group: string | null; region: string | null; q: string }
+type ListState = { group: string | null; continent: string | null; region: string | null; q: string }
 
 /** 从地址栏读筛选三件套（首次加载与 popstate 各读一次）。 */
 function readListState(): ListState {
   const p = new URLSearchParams(location.search)
-  return { group: p.get("group"), region: p.get("region"), q: p.get("q") ?? "" }
+  return { group: p.get("group"), continent: p.get("continent"), region: p.get("region"), q: p.get("q") ?? "" }
 }
 
 /** 列表 / 详情共用的地址串：有值才带；详情页可选再带 `?tab=`。 */
 function pageUrl(id: number | null, tab: string | null, s: ListState): string {
   const p = new URLSearchParams()
   if (s.group !== null) p.set("group", s.group)
+  if (s.continent !== null) p.set("continent", s.continent)
   if (s.region !== null) p.set("region", s.region)
   if (s.q.trim() !== "") p.set("q", s.q)
   if (id !== null && tab) p.set("tab", tab)
@@ -299,21 +300,30 @@ export default function App() {
   const farmUrl = useLocalFarm()
   const [me, setMe] = useState<Me | null>(null)
   const [meError, setMeError] = useState("")
-  const { nodes, error, closed } = useNodes()
+  const { nodes, error, closed, stalled, retry } = useNodes()
   // 筛选三件套（分组 / 地区 / 搜索词）：**初始值从地址栏读**（刷新、收藏、别人分享的链接
   // 都因此带着筛选进来），之后变化再写回去（见下面的 replaceState 那段）。
   const [group, setGroup] = useState<string | null>(() => readListState().group)
+  // 洲筛选（地球侧栏那排洲标签）：与地区筛选同一套，进详情页再回来不丢。
+  const [continent, setContinent] = useState<string | null>(() => readListState().continent)
   // 地球侧栏里选中的地区：同理留在这儿，进详情页再回来不丢。
   const [region, setRegion] = useState<string | null>(() => readListState().region)
   // 顶栏那个搜索框：词与「窄屏那一行展开了没」都留在这儿 —— 进详情页再回来，搜到的那几台还在。
   const [query, setQuery] = useState(() => readListState().q)
   const [searchOpen, setSearchOpen] = useState(false)
+  // 视口是不是窄屏（<640px）：搜索那一行只在窄屏存在、方形框的「开/关」语义也只在窄屏成立。
+  // 存成 state + 监听 matchMedia：开着行时把窗口拉宽到桌面，行会被 CSS 藏掉，若不顺手收起，
+  // 方形搜索框会残留「收起搜索」＋ tabIndex -1，桌面键盘再也够不着它（2026-12-24 第二轮审查）。
+  const [narrowViewport, setNarrowViewport] = useState<boolean>(
+    () => typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches,
+  )
   // 搜索键盘导航：↑↓ 在**命中列表**里移动的那一格（下标，null = 没选）。词一变就清零
   // （命中的那批换了，之前选到「第几台」已经没有意义）；显示时再按当前命中数夹一次。
   const [cursor, setCursor] = useState<number | null>(null)
   // popstate（后退/前进）时把筛选三件套从地址栏恢复 —— 与详情 id 同一趟同步。
   const onPop = useCallback((s: ListState) => {
     setGroup(s.group)
+    setContinent(s.continent)
     setRegion(s.region)
     setQuery(s.q)
     setCursor(null)
@@ -325,6 +335,39 @@ export default function App() {
   //   不挂（见下面那段渲染条件）——关掉的整块不该在页面上留一枚点了没落点的按钮。
   const [globeOn, toggleGlobe] = useGlobeVisible(config.globeOn)
   const [cardStyle, chooseStyle] = useCardStyle(config.cardStyle)
+  // 搜索收不收备注：只在「当前这一档真的把备注摊在卡面上」时才收（本皮肤只有详细 / 宽卡；
+  // 站长把备注设成只在详情页时更不收）。其余档卡面不摊备注，搜到一台却看不到它为什么中
+  // —— 守住 search.ts 那句「看得见才搜」。
+  const searchRemarks = remarksOnCards(config.remarkPlacement) && (cardStyle === "detailed" || cardStyle === "wide")
+  // `/` 聚焦搜索：宽屏递增信号让 SearchBox 的 input 聚焦；窄屏由下面那一行（SearchRow）接住。
+  const [searchFocus, setSearchFocus] = useState(0)
+  // 窄屏那一行**刚被用户打开**时给它 autoFocus（点开就是为了打字）；从详情页返回时
+  // searchOpen 仍为 true、SearchRow 会重新挂载，这时**不能**再 autoFocus —— 否则手机
+  // 一返回列表就弹软键盘。进详情（openNode）时清零，只在真正点开/按 `/` 打开时置真。
+  const [rowAutoFocus, setRowAutoFocus] = useState(false)
+  // 任何路径进入详情都要清掉它 —— 不只是 openNode：浏览器前进/后退走 popstate 时 open 也会变，
+  // 若不清，返回列表那一帧 SearchRow 重新挂载会照旧 autoFocus（手机弹软键盘）。渲染期同步
+  // （与 NodeCard 的 titlePeek 同一手法）比 effect 更早，返回列表前就已经是 false。
+  if (open !== null && rowAutoFocus) setRowAutoFocus(false)
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return
+    const mq = matchMedia("(max-width: 639px)")
+    const onChange = () => {
+      setNarrowViewport(mq.matches)
+      if (!mq.matches) {
+        // 离开窄屏 = 那一行不存在了：照 closeSearchRow 口径连词一起清掉，否则旋屏回来只会
+        // 看到被一个看不见的词筛剩的几张卡（窄屏顶栏方形字色透明、看不到词）。
+        setSearchOpen(false)
+        setRowAutoFocus(false)
+        setQuery("")
+        setCursor(null)
+      }
+    }
+    // 只在**真的变宽**时清（监听器只在跨断点时触发；挂载时不要调 onChange，否则拿 /?q=
+    // 冷开桌面页会把地址栏恢复出来的词当场清掉）。
+    mq.addEventListener?.("change", onChange)
+    return () => mq.removeEventListener?.("change", onChange)
+  }, [])
 
   // ★2026-10-31 站长要求：把「总览」这一档改回**宽卡**，版式与母主题 jikasei 的宽卡同步。
   //   六档共用同一条列线（1280，与顶栏/页脚一致），宽卡档是 sm 2 / lg 3 —— 1440 上每张约 403，
@@ -334,31 +377,36 @@ export default function App() {
   // 收起搜索（Esc 在空框上按的那一下）。**不清词**：收起是「让出顶栏那点宽度」，不是「别筛了」
   // —— 词留着，点开一台机器看清了再回来，那几台还在（收起态会看不见词，所以那枚放大镜会提色、
   // 悬停说明里带上词与命中数，见 SearchBox）。
-  const collapseSearch = () => setSearchOpen(false)
-  // 窄屏那枚墨线圆盘＝顶栏下面那一行的开关；桌面什么都不用做（CSS 的 :focus-within 自己长开）。
-  // 用 matchMedia 而不是把它存成 state：这里只在事件里问一次，没必要为它挂一条媒体查询订阅。
-  //
-  // ★2026-11-23：窄屏**收起要走 closeSearchRow（连词一起清）**。原来这里是无条件取反
-  //   `setSearchOpen(!was)`，第二次点图标就把那一行关掉、却把词留在 state 里 ——
-  //   实测 390 宽：输入「东京」列表剩 1 条，再点图标后输入框变成 value=东京 / 宽 36px /
-  //   color 透明，列表仍然只剩 1 条，页面上没有任何「正在筛」的可见线索（触屏也没有 title）。
-  //   展开那一支保持不变。
-  const onSearchActivate = () => {
-    const narrow = typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches
-    if (!narrow) {
-      setSearchOpen(false)
-      return
-    }
-    if (searchOpen) closeSearchRow()
-    else setSearchOpen(true)
-  }
+  const collapseSearch = () => { setSearchOpen(false); setRowAutoFocus(false) }
+  // 窄屏那枚方形图标＝顶栏下面那一行的开关；桌面什么都不用做（CSS 的 :focus-within 自己长开）。
+  // ★窄屏收起必须与 Esc 同一口径（closeSearchRow）：清词 + 清光标 + 放掉焦点。否则
+  //   ① 列表还被看不见的 ?q= 筛着；② 焦点留在 36px 透明方形 input 里，下次点它不会触发
+  //   focus，行就打不开了；③ 带词时方形里还会冒出 ×（与放大镜叠在一起）。
   // 窄屏那一行收起：连词一起清掉 —— 那一行是「临时张开的一块地方」，收起后顶栏上看不见它，
   // 留着词就成了看不见的筛选。（桌面那套不一样：收起态本来就是那枚图标，词留着有据可依。）
   // 清词的同时把键盘光标也归零（见上面的 cursor）。
   const closeSearchRow = () => {
     setSearchOpen(false)
+    setRowAutoFocus(false)
     setQuery("")
     setCursor(null)
+  }
+  const onSearchActivate = () => {
+    if (narrowViewport) {
+      if (searchOpen) {
+        closeSearchRow()
+        // 方形的 onFocus（点击或 Tab 聚焦）可能让它此刻正拿着焦点：收行后放掉，
+        // 不然它继续当 activeElement、下一次点击不再触发 focus（行开不回来）。
+        const el = document.activeElement as HTMLElement | null
+        if (el && el.closest?.(".search-field-wide")) el.blur()
+      } else {
+        setSearchOpen(true)
+        setRowAutoFocus(true)
+      }
+      return
+    }
+    setSearchOpen(false)
+    setRowAutoFocus(false)
   }
   // 搜索词的唯一入口：词一变就把键盘光标归零（↑↓ 选的「第几台」属于上一批命中，
   // 命中集合换了就不该悄悄指向另一台机器）。SearchBox / SearchRow 两处都走它。
@@ -452,20 +500,33 @@ export default function App() {
   // 分组筛选只求值一次（@/lib/api 的 groupView）：概览卡片与下面的列表吃的是同一份
   // 「该显示哪几台」，切分组时两边一起变——参考站的内置 default 主题就是这个口径。
   const view = groupView(sorted, group, hasGroupTabs(config.listTop))
-  // 地区筛选叠在分组之上，两层是同一套「该显示哪几台」的延续：
-  //   · 地球与右侧那列地区吃的是**当前分组**（`view.shown`）—— 与概览卡片同一口径，
-  //     切分组时地球上的针与地区台数一起变；
+  // 洲筛选叠在分组之上：地球右侧那排洲标签选一洲，就把分组收窄到那一洲（与地区筛选同一口径，
+  // 地区行与下面的列表一起变）。选中的洲不在了（切分组、那几台改名）一样由 continentView 归一化成「全部」。
+  // ★ 这一层长在地球里：地球没开（站长关掉这一块 / 访客自己关了）时不吃 URL 里的洲——
+  //   面板与「全部」都不在页面上，再按它筛列表就成了「没有任何入口能取消」的死筛选。
+  const zones = continentView(view.shown, globeOn ? continent : null)
+  // 地区筛选叠在洲之上，两层是同一套「该显示哪几台」的延续：
+  //   · 地球与右侧那列地区吃的是**当前分组 + 当前洲** —— 与列表同一口径，
+  //     切分组 / 换洲时地球上的针、地区台数与下面的列表一起变；
   //   · 下面的列表再按地区收窄一层（`listView`）。
-  // 这样「上头写着 JP 4 台、下面只剩 2 张卡片」不会出现：地球是分组的地图，不是列表的地图。
-  const regions = regionView(view.shown, region)
+  // 这样「上头写着 JP 4 台、下面只剩 2 张卡片」不会出现：地球与地区列表是当前范围的图，
+  // 不是全站的地图。地区筛选同理跟着地球开合走（隐藏地球时没地方取消它）。
+  const regions = regionView(zones.shown, globeOn ? region : null)
   // 再叠一层搜索（口径见 @/lib/search）：这一层与地区筛选同一套——**下面那张列表与上面
-  // 那行概览卡片一起收窄**，地球仍然是「分组的地图」（它画的是分组里有哪些地方，
-  // 不是搜索结果热力图；地区列表点一行照样能把列表收窄到那个地区）。
-  const found = searchNodes(regions.shown, query)
+  // 那行概览卡片一起收窄**，地球仍然只按分组 + 洲收窄（不是搜索结果的图；地区列表点一行
+  // 照样能把列表收窄到那个地区）。
+  const found = searchNodes(regions.shown, query, { remarks: searchRemarks, remarkLimit: cardStyle === "wide" ? 3 : undefined })
   const listView = { ...view, shown: found.shown }
+  // 详情页的上一台 / 下一台：按**当前筛选后的列表顺序**（与列表画出来的次序同一份）。
+  // 直接打开的详情若不在当前筛选里（比如手工拼的链接），退回全量排序——依然能前后翻。
+  const detailOrder = selected && found.shown.some((n) => n.id === selected.id) ? found.shown : sorted
+  const detailIdx = selected ? detailOrder.findIndex((n) => n.id === selected.id) : -1
+  const detailPrev = detailIdx > 0 ? detailOrder[detailIdx - 1] : null
+  const detailNext = detailIdx >= 0 && detailIdx < detailOrder.length - 1 ? detailOrder[detailIdx + 1] : null
   // 归一化后的当前筛选（地址栏更新与进详情都读它）。提成局部值再用：effect 的依赖数组里
   // 直接写 `view.current` 会踩 exhaustive-deps（规则只认对象，而对象每渲染都是新的）。
   const groupNow = view.current
+  const continentNow = zones.current
   const regionNow = regions.current
 
   /**
@@ -478,9 +539,19 @@ export default function App() {
    * 值取**归一化后**的 `groupNow / regionNow` —— 悬空的选择（分组解散、地区没了）
    * 已经被回落成「全部」，地址栏里就不该还留着那个死值。
    */
+  // 地址栏只在「节点列表已到」之后才写（2026-11-07 二审：节点未到时 groupView([]) 会把
+  // group 归一成 null，200ms 后就把分享链接里的筛选永久抹掉）。提成变量是为 exhaustive-deps。
+  const listLoaded = nodes !== null
+  // ★ 归一化回写内存（2026-12-30 审）：洲 / 地区可能因为切分组、机器改名下线、或地球被关掉
+  //   而落空（*Now 已成 null）。地址栏按归一化后的值写，内存若还留着旧值，切回有那洲的分组时
+  //   筛选会「复活」—— 同一屏地址栏却没有它。等节点列表到了再同步；用渲染期条件 setState
+  //   而不是 effect：效果里同步 setState 会多跑一轮渲染。
+  if (listLoaded && continent !== continentNow) setContinent(continentNow)
+  if (listLoaded && region !== regionNow) setRegion(regionNow)
   useEffect(() => {
     if (open !== null) return
-    const url = pageUrl(null, null, { group: groupNow, region: regionNow, q: query })
+    if (!listLoaded) return
+    const url = pageUrl(null, null, { group: groupNow, continent: continentNow, region: regionNow, q: query })
     // ★2026-11-06：逐字写会撞 Safari 的 history 限流（100 次 / 30 秒，超了抛 SecurityError，
     // 异常在 effect 里会把整棵树卸载 = 白屏）。改成 200ms 防抖，写不进也不算错。
     const timer = window.setTimeout(() => {
@@ -491,17 +562,19 @@ export default function App() {
       }
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [open, groupNow, regionNow, query])
+  }, [open, groupNow, continentNow, regionNow, query, listLoaded])
 
   /**
    * 进详情 / 回列表都走这里，把**当前筛选**一并写进地址（刷新或分享详情链接时，列表那一屏
    * 也能原样复原）。延迟行那一下多带一个 `?tab=latency`（见 NodeCard 的 onOpenLatency）。
    */
   const openNode = (id: number, tab: "latency" | null = null) => {
-    go(id, pageUrl(id, tab, { group: groupNow, region: regionNow, q: query }))
+    // 离开列表前把「窄屏搜索行待聚焦」清掉：返回列表时它照旧展开、词还在，但不抢焦点。
+    setRowAutoFocus(false)
+    go(id, pageUrl(id, tab, { group: groupNow, continent: continentNow, region: regionNow, q: query }))
   }
   const openList = () => {
-    go(null, pageUrl(null, null, { group: groupNow, region: regionNow, q: query }))
+    go(null, pageUrl(null, null, { group: groupNow, continent: continentNow, region: regionNow, q: query }))
   }
 
   // 搜索键盘导航（↑↓ 选、Enter 开）：下标是「命中列表里的第几台」，不变式与清零时机见 cursor 的声明处。
@@ -516,6 +589,33 @@ export default function App() {
   }
   // 显示时的当前选中：下标越界（命中数刚变过）就当作没选 —— 读的时候再夹一次，写的时候不用追。
   const cursorId = cursor !== null && cursor < found.shown.length ? found.shown[cursor].id : null
+
+  // `/` 聚焦搜索（列表页）：不在输入框/可编辑区里、没按修饰键时接住；输入法组字不抢。
+  // ★窄屏绝不能同时递增 searchFocus：顶栏那枚方形 SearchBox 也订阅同一个信号，它一聚焦
+  //   就触发 onFocus=onActivate，而 onSearchActivate 在窄屏是「开/关那一行」——刚展开的
+  //   搜索行会被当场关掉，焦点还落在 36px 的透明 input 里（2026-12-24 审查实测）。
+  //   窄屏：行已经开着就直接聚焦行内 input；没开就展开并让这一行 autoFocus。
+  useEffect(() => {
+    if (open !== null) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
+      if (e.key !== "/") return
+      const t = e.target as HTMLElement | null
+      if (t?.closest?.("input, textarea, select, [contenteditable='true']")) return
+      e.preventDefault()
+      const narrow = narrowViewport
+      if (narrow) {
+        const rowInput = document.querySelector<HTMLInputElement>(".search-row .search-input")
+        if (rowInput) { rowInput.focus(); return }
+        setSearchOpen(true)
+        setRowAutoFocus(true)
+        return
+      }
+      setSearchFocus((n) => n + 1)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open, narrowViewport])
 
   // `/node/{id}` is a page people bookmark and share, so the tab needs the node's
   // name. The site name rather than a fixed string, since the hub lets an operator
@@ -561,6 +661,9 @@ export default function App() {
       {/* z-30：卡片与概览的浮层是 z-20 —— 顶栏停在 z-10 时，浮层往下滚会压在它身上、
           把站名与搜索的点击一起吃掉（2026-11-06，与 jikasei 同轮）。 */}
       <header className="sk-nav sticky top-0 z-30 backdrop-blur">
+        {/* 页级主标题：视觉上已有的站名在顶栏那枚按钮里（按钮里放 h1 不合规），这里给读屏
+            一份同一文案的 h1，页面大纲才是 h1 → h2（节点列表 / 节点名）→ h3（卡片名）。 */}
+        <h1 className="sr-only">{me.site_name || "Monitor"}</h1>
         {/* ★ 窄屏的横向余量很紧（390 宽上这一行原本要 407px，整页因此能横向拖动）。现在按
             「**站名优先展开、图标自己滑**」分：站名那格 max-w-[55%]（正常名字完整显示，
             只有长到离谱才轮到 truncate），搜索钉在它右边，剩下几枚图标装进一条能横向滑动的
@@ -587,7 +690,9 @@ export default function App() {
               hits={found.hit}
               onMove={moveCursor}
               onEnter={enterCursor}
-              rowOpen={searchOpen}
+              rowOpen={searchOpen && narrowViewport}
+              remarks={searchRemarks}
+              focusSignal={searchFocus}
             />
           )}
           {/* ★ 图标条带：装不下就**横向滑动**（与下面那行分组标签同一套做法）。
@@ -629,7 +734,10 @@ export default function App() {
                 // ★关掉地球时**顺手把地区筛选清掉**：地区那列长在地球里，地球一藏，
                 // 「怎么取消」就没地方点了（列表会一直只剩那个地区的机器，看着像站点坏了）。
                 // 反过来说，地区筛选本来就属于那张地图，地图收起来它就该跟着走。
-                if (globeOn) setRegion(null)
+                if (globeOn) {
+                  setContinent(null)
+                  setRegion(null)
+                }
                 toggleGlobe()
               }}
               title={globeOn ? "隐藏节点地球" : "显示节点地球"}
@@ -654,13 +762,33 @@ export default function App() {
         </div>
         {/* 窄屏点开搜索后在顶栏下面多出来的那一行：摆成 header 的直接子节点，
             于是它跟着这个 sticky 块一起吸顶（滚动时不会留在列表里被滚走）。 */}
-        {open === null && searchOpen && (
-          <SearchRow value={query} onChange={changeQuery} onClose={closeSearchRow} onMove={moveCursor} onEnter={enterCursor} />
+        {open === null && narrowViewport && searchOpen && (
+          <SearchRow value={query} onChange={changeQuery} onClose={closeSearchRow} onMove={moveCursor} onEnter={enterCursor} remarks={searchRemarks} autoFocus={rowAutoFocus} />
         )}
       </header>
 
       <main className={`mx-auto w-full ${shell} flex-1 space-y-5 px-4 py-4 sm:px-6`}>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {open === null && <h2 className="sr-only">服务器列表</h2>}
+        {/* 两条提示分两种口径：
+            · `error` = 某次请求失败（红字、会被下一次成功清掉）；
+            · `stalled` = **推送通道断了、页面上的数字不再更新**（看门狗的告警，琥珀色、
+              只在真的收到一帧后消失）。它比 error 更重要：页面看起来完全正常，只有这条
+              提示说明「你现在读到的读数是旧的」。
+            role="status" 而不是 "alert"：它可能出现很久，不该打断读屏正在读的内容。 */}
+        {stalled && (
+          <p role="status" className="flex items-center gap-2 text-sm text-warn">
+            <span aria-hidden>◍</span>实时数据中断，正在重新连接（下面的读数可能已过期）
+          </p>
+        )}
+        {error && (nodes === null ? (
+          // 首载失败：自动重连也在跑，但给一枚明确的「重试」（`/api/me` 失败那一屏早有同款按钮）。
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+            <span>{error}</span>
+            <Button variant="outline" size="sm" onClick={retry}>重试</Button>
+          </div>
+        ) : (
+          <p role="alert" className="text-sm text-destructive">{error}</p>
+        ))}
 
         {open !== null ? (
           !nodes ? (
@@ -669,7 +797,16 @@ export default function App() {
             <Suspense fallback={<DetailSkeleton hasRemarks={hasDetailRemarks(selected, config.remarkPlacement)} hasConnections={!!selected.metrics} hasBilling={!!priceText(selected)} />}>
               {/* 整页详情与紧凑展开里是同一个组件：保留天数也要一起给它，
                   否则「展开里有 30 天、点进去只有 7 天」会显得不一致。 */}
-              <NodeDetail node={selected} historyDays={me.history_days} remarkPlacement={config.remarkPlacement} />
+              <NodeDetail
+                key={selected.id}
+                node={selected}
+                historyDays={me.history_days}
+                remarkPlacement={config.remarkPlacement}
+                onPrev={detailPrev ? () => openNode(detailPrev.id, new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : null) : undefined}
+                onNext={detailNext ? () => openNode(detailNext.id, new URLSearchParams(location.search).get("tab") === "latency" ? "latency" : null) : undefined}
+                prevLabel={detailPrev?.name}
+                nextLabel={detailNext?.name}
+              />
             </Suspense>
           ) : (
             <p className="sk-hand py-16 text-center text-base">
@@ -707,21 +844,21 @@ export default function App() {
             {hasSummary(config.listTop) && <SummaryCards nodes={found.shown} group={view.current} finance={isBudgetLayout(config.listTop)} searching={found.active} />}
             {/* 节点地球：概览卡片之下、列表之上（上游就是这个次序）。 */}
             {globeOn && (
-              <Globe nodes={view.shown} dark={dark} region={regions.current} onRegion={setRegion} onOpen={openNode} onWarm={warmDetail} />
+              <Globe nodes={view.shown} zones={zones.zones} dark={dark} continent={zones.current} onContinent={setContinent} region={regions.current} onRegion={setRegion} onOpen={openNode} onWarm={warmDetail} />
             )}
             {/* 一台都剩不下时说清楚是谁把它筛没的，并指回去哪儿取消 —— 否则访客只看到
                 一大片空白，会以为站点坏了。搜索那一层排在前面：它是最后叠上去、也是访客
                 刚刚动手的那一层（文案写「当前筛选下」，地区那层也在时同样成立）。 */}
-            {found.active && found.shown.length === 0 ? (
+            {/* 一台都剩不下时说清楚是谁把它筛没的 —— 否则访客只看到一大片空白，会以为站点坏了。
+                只有搜索这一层能留下空列表（洲 / 地区层在归一化时会把悬空选择回落成「全部」，不会
+                筛到 0 台；旧版这里还有一段「这个地区里当前没有节点」的兜底分支，2026-12-30
+                二审确认它永远走不到且 globeOn=false 时的取消按钮已被新归一化语义取代，删掉）。 */}
+            {found.active && found.shown.length === 0 && (
               <p className="sk-hand text-base">
-                当前筛选下没有匹配「{found.query.trim()}」的节点 —— 名称、地区、系统三处都能搜
+                当前筛选下没有匹配「{found.query.trim()}」的节点 —— 名称、地区、系统{searchRemarks ? "、备注" : "三处"}都能搜
                 （多个词用空格隔开，要同时命中）；点搜索框里那枚 × 清掉。
               </p>
-            ) : globeOn && regions.shown.length === 0 && view.shown.length > 0 ? (
-              <p className="sk-hand text-base">
-                这个地区里当前没有节点 —— 点上面那一列的「全部」取消筛选。
-              </p>
-            ) : null}
+            )}
             <NodeList view={listView} group={group} onGroup={setGroup} onOpen={openNode} onWarm={warmDetail}
               latencyLines={config.pingLines}
               cardStyle={cardStyle}
@@ -744,8 +881,8 @@ export default function App() {
            页脚回到这一行署名的最简形态。）
           「Rakugaki」那截点开去本主题的源码仓库 —— 新标签页打开，别把访客从状态页带走
           （链接地址与 theme.json 的 url 是同一个，见上面的 REPO_URL）。样式见 index.css 的 .theme-credit。 */}
-      <footer className={`mx-auto mt-2 w-full ${shell} border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-5 sm:pt-1`}>
-        <p className="theme-credit text-center sm:pr-3 sm:text-right">
+      <footer className={`mx-auto mt-2 w-full ${shell} border-t px-4 pb-5 pt-4 sm:mt-0 sm:border-t-0 sm:px-6 sm:pb-6 sm:pt-2`}>
+        <p className="theme-credit text-center sm:text-right">
           Theme:{" "}
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             Rakugaki

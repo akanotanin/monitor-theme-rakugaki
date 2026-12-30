@@ -25,7 +25,12 @@ const MIN_ITEMS = 2
 const MAX_ITEMS = 6
 const DETAILS_OPEN = '<details><summary>更多细节</summary>'
 const DETAILS_CLOSE = '</details>'
-const PRIVATE = /KuromiX3|KomariX3|UmaruX3|MadokaX3|Kirino|komari\.im|probe\.umaru|922226|\.umaru\.sh|waaagh|konata|\b7 台\b|\b7台\b|7\/7|线上|现网|本站/g
+// 只放通用的「部署状态」词：具体站点规模、私有域名与主机名由使用者在本地补充
+// （`RELEASE_NOTES_EXTRA_PRIVATE` 用 `|` 分隔自定义词），不写进公开仓库。
+const PRIVATE = new RegExp(
+  ['线上', '现网', '本站', '\\b7 台\\b', '\\b7台\\b', '7\\/7', ...(process.env.RELEASE_NOTES_EXTRA_PRIVATE ?? '').split('|').filter(Boolean)].join('|'),
+  'g',
+)
 
 /** markdown 标记不算长度：`code`、**粗体**、链接与裸 URL 都按可见字计 */
 export function visibleLength(s) {
@@ -156,7 +161,7 @@ export function selftest() {
     ['用了表格', GOOD.replace('- 细节一', '| a | b |\n| --- | --- |\n| 1 | 2 |'), true],
     ['嵌了代码块', GOOD.replace('- 细节一', '```\ncode\n```'), true],
     ['含 CRLF', GOOD.replace(/\n/g, '\r\n'), true],
-    ['出现私有信息', GOOD.replace('说明文字', 'komari.im 说明'), true],
+    ['出现私有信息', GOOD.replace('说明文字', '本站说明'), true],
     ['附了 Full Changelog', GOOD + '\n**Full Changelog**: https://example.com\n', true],
     ['多一行引用', GOOD.replace('一句话钩子。', '一句话钩子。\n> 第二行'), true],
   ]
