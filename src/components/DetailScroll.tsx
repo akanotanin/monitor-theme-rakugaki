@@ -45,11 +45,15 @@ import { InkScroll } from "@/components/InkScroll"
  *
  *   `data-detail-rail` / `data-detail-thumb` / `data-detail-scrollable` 是
  *   `tools/verify_scrollbar.mjs` 的锚点（判槽宽为零、拇指比例、拖拽与滚轮都落在这一节上）。
+ *   ★2026-12-31 站长要求：两枚明细浮层的滑动条**隐藏**、滚动照旧（`rail={false}`，整条手绘轨
+ *   不再挂载；原生滚条照旧收起，滚轮 / 触屏 / 键盘滚动与底部渐隐遮罩都不受影响；原为滑轨
+ *   让出的右缘 20px 也收回成与左侧对称的 10px）。
  */
 export function DetailScroll({ children }: { children: ReactNode }) {
   return (
     <InkScroll
       detailAnchors
+      rail={false}
       label="明细"
       wrapClassName="detail-scroll-wrap"
       scrollClassName="detail-scroll block space-y-1 px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"

@@ -514,11 +514,10 @@ export function Globe({ nodes, zones, dark, continent, onContinent, region, onRe
             </button>
           ))}
         </div>
-        {/* 地区列表与明细浮层共用同一套手绘滚动条（InkScroll：虚线墨轨 + 和纸胶带滑块）。
-            以前这里露的是 UA 自己的细滚动条 —— 带上下箭头、压在台数列上，和纸面上的
-            手绘胶带不是同一支笔（2026-12-19 站长截图）。行本来就是按钮，键盘逐个 Tab
-            即可滚到，所以不给滚动区再挂 tabIndex。 */}
-        <InkScroll wrapClassName="globe-rows-wrap" scrollClassName="globe-rows">
+        {/* 地区列表用 InkScroll 收起原生滚动条 —— 2026-12-31 站长要求把地区列表的滑动条
+            **隐藏**（保留滚动）：`rail={false}` 不挂那条手绘轨，滚轮 / 触屏 / 键盘照旧，
+            行本来就是按钮，键盘逐个 Tab 即可滚到，所以滚动区也不挂 tabIndex。 */}
+        <InkScroll rail={false} wrapClassName="globe-rows-wrap" scrollClassName="globe-rows">
           {rows.map((row) => (
             <button
               key={row.region.key}

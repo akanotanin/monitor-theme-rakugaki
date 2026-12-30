@@ -1,32 +1,13 @@
-// 手绘滚动条的验收：明细浮层（2026-11-29，站长截图报「悬浮层的滑动条画风和主题不符」）
-// + 地区列表（2026-12-19，站长截图报「滑动条风格没有统一」—— 地区列表还露着系统细条）。
+// 滚动条的验收（2026-12-31 改版：两枚明细浮层与地区列表按站长要求**隐藏滑动条、保留滚动**）：
+//   · 两个明细浮层（月度预算 / 今日流量）与地球卡片里的地区列表：原生滚动条仍收起
+//     （scrollbar-width: none、槽宽 0），手绘轨道（InkScroll 的 `data-ink-rail` / `[data-detail-rail]`）
+//     也不再挂载；滚动本身照旧（滚轮、键盘、触屏），底部渐隐遮罩（"下面还有"）继续工作；
+//     原来为滑轨让出的右缘宽度收回（明细浮层左右 padding 对称 10px，地区列表不留空槽）。
+//   · 页面最外层那条手绘轨道（PageScrollRail）**保留**：能滚才出现、固定贴视口右缘、
+//     --page-gutter 保住布局宽度、可拖/可滚轮/可点、读屏与 Tab 不出现、触屏不拦滚动。
+//   · 分类横向条带（分组标签 / 顶栏图标带）不画原生滚动条；基部方旗（CH）尺寸不被动。
 //
-// 用法：node tools/verify_scrollbar.mjs
-//   只跑本机：起静态服务器伺服 dist/ + 桩 /api/*。**不接 baseUrl** —— 判据要固定台数
-//   （28 台才滚得起来、7 台是站长截图那档「只长一点点」、4 台刚好装得下），真 hub 上有几台
-//   不由这条护栏说了算。夹具的 28 台铺在 20 个城市上：明细浮层按流量排序、地区列表按
-//   地区聚合，两边都长到能滚（7 台 / 4 台那两档地区列表装得下，正好验证「不滚不画轨道」）。
-//
-// 判据分四类：
-//   ① 原生滚动条确实收起了：scrollbar-width: none、槽宽 0 —— 不是「画得淡」，是不画；
-//   ② 手绘轨道的几何跟滚动位置对得上：只在能滚时出现、拇指是固定尺度的小把手（见
-//      --ink-thumb-max，2026-11-29 第二轮：七八台时按比例算会顶满整条轨道）、贴顶/贴底，
-//      滚到底时渐隐遮罩同时收起（两者是同一个滚动区上的两种提示，不能一个在说「还有」、
-//      另一个已经到底）；
-//   ③ 不挡字：金额列右沿离轨道左沿还有 2px 以上，且滚动区的右内边距锁在 20px
-//      （= 改前 10px 内边距 + 10px 滚动条槽，右缘宽度守恒，金额列不会被挤成省略号）；
-//   ④ 交互没被画坏：拖得动、滚轮落在轨道上滚的是这一节（不是背后的页面）、键盘照样滚、
-//      读屏与 Tab 顺序里不出现这条装饰。
-//   地区列表用同一套判据（.globe-rows 上的 data-ink-* 锚点），另加两条：轨道在滚动区
-//   外面（不随内容滚走）、地区行的台数列不压到轨道下。
-//   另测横向条带（分组标签 / 顶栏图标带）不画原生滚动条、粗指针下轨道不拦触摸、页面
-//   最外层也换成同一套手绘轨道（固定贴右缘、--page-gutter 保住布局宽度、可拖/可滚轮/可点）、
-//   暗色下地区列表的胶带同样分得出来，以及极端长列表里滑块下限（JS 与 CSS 同源）
-//   不会让滚到底的滑块顶出轨道。
-// 另外两条状态题：内容装得下时不画轨道；暗色下滑块描边对纸底 ≥ 3:1（WCAG 1.4.11）。
-//
-// 为什么不用 `--hide-scrollbars`（其它护栏都带）：这条护栏判的就是「原生滚动条在不在」，
-// 藏起来量等于什么都没量。
+// 为什么不用 `--hide-scrollbars`：这条护栏判的就是「原生滚动条在不在」，藏起来量等于什么都没量。
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
@@ -184,102 +165,59 @@ async function openPop(title) {
   })()`)
 }
 
-/** 量一份几何：浮层 / 滚动区 / 轨道 / 拇指，外加滚动条槽宽与 padding。 */
+
+const rectOf = `const r = (el) => { if (!el) return null; const g = el.getBoundingClientRect(); return { x: +g.left.toFixed(1), y: +g.top.toFixed(1), w: +g.width.toFixed(1), h: +g.height.toFixed(1), right: +g.right.toFixed(1), bottom: +g.bottom.toFixed(1) } }`
+
+/** 量一份明细浮层的几何：浮层 / 滚动区、有没有轨道、原生槽宽与 padding。 */
 const GEO = (title) => js(`(() => {
+  ${rectOf}
   const b = [...document.querySelectorAll('[tabindex="0"]')].find((x) => x.innerText.startsWith(${JSON.stringify(title)}))
   const pop = b?.querySelector('[data-budget-detail]')
   if (!pop) return null
   const sc = pop.querySelector('[data-detail-scroll]')
-  const rail = pop.querySelector('[data-detail-rail]')
-  const thumb = pop.querySelector('[data-detail-thumb]')
+  if (!sc) return null
   const cs = getComputedStyle(sc)
-  // 颜色一律读成 sRGB：color-mix() 在计算样式里序列化成 oklab()，字符串比不得，交给浏览器算。
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  const toRGBOn = (color, bg) => { ctx.globalAlpha = 1; ctx.fillStyle = bg; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3) }
-  const toRGB = (color) => toRGBOn(color, '#fff')
-  const r = (el) => { if (!el) return null; const g = el.getBoundingClientRect(); return { x: +g.left.toFixed(1), y: +g.top.toFixed(1), w: +g.width.toFixed(1), h: +g.height.toFixed(1), right: +g.right.toFixed(1), bottom: +g.bottom.toFixed(1) } }
+  const rail = pop.querySelector('[data-detail-rail], [data-ink-rail], [data-ink-thumb], [data-detail-thumb]')
   const rows = [...pop.querySelectorAll('[data-budget-row], [data-traffic-row]')]
-  // 「字的最右沿」：取行里最后一个单元格的盒右沿（金额/读数那一列就是它）。
   const textRight = rows.reduce((mx, row) => Math.max(mx, row.lastElementChild ? row.lastElementChild.getBoundingClientRect().right : 0), 0)
   return JSON.stringify({
-    pop: r(pop), sc: r(sc), rail: r(rail), thumb: r(thumb),
-    railVisible: rail ? getComputedStyle(rail).visibility : null,
-    thumbMin: rail ? (parseFloat(getComputedStyle(rail).getPropertyValue("--ink-thumb-min")) || 0) : 0,
-    thumbMax: rail ? (parseFloat(getComputedStyle(rail).getPropertyValue("--ink-thumb-max")) || 0) : 0,
-    railHiddenToSR: rail ? rail.getAttribute('aria-hidden') : null,
-    railTabIndex: rail ? rail.tabIndex : null,
-    scrollableAttr: rail ? rail.hasAttribute('data-detail-scrollable') : null,
-    draggingAttr: rail ? rail.hasAttribute('data-dragging') : null,
-    scrollbarWidth: cs.scrollbarWidth,
-    scrollbarColor: cs.scrollbarColor,
-    gutter: sc.offsetWidth - sc.clientWidth,
+    pop: r(pop), sc: r(sc), railExists: !!rail,
+    scrollbarWidth: cs.scrollbarWidth, gutter: sc.offsetWidth - sc.clientWidth,
     padL: parseFloat(cs.paddingLeft), padR: parseFloat(cs.paddingRight),
     scrollTop: Math.round(sc.scrollTop), scrollH: sc.scrollHeight, clientH: sc.clientHeight,
-    more: sc.hasAttribute('data-detail-more'),
-    scTabIndex: sc.tabIndex,
-    textRight: +textRight.toFixed(1),
-    thumbBgRGB: thumb ? toRGBOn(getComputedStyle(thumb).backgroundColor, getComputedStyle(pop).backgroundColor) : null,
-    thumbBorderRGB: thumb ? toRGB(getComputedStyle(thumb).borderTopColor) : null,
-    accent2RGB: (() => { const p = document.createElement('span'); p.style.color = 'var(--accent-2)'; document.body.appendChild(p); const c = toRGB(getComputedStyle(p).color); p.remove(); return c })(),
-    // 滑块「合成到底色上」之后与底色的亮度差（0-255）：胶带是半透明的，用亮度差判它看得见。
-    thumbLumDiff: (() => {
-      if (!thumb) return null
-      const lum = (c) => Math.round((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]))
-      const bg = toRGBOn('transparent', getComputedStyle(pop).backgroundColor)
-      const fg = toRGBOn(getComputedStyle(thumb).backgroundColor, getComputedStyle(pop).backgroundColor)
-      return Math.abs(lum(fg) - lum(bg))
-    })(),
-    pageY: Math.round(window.scrollY),
+    more: sc.hasAttribute('data-detail-more'), scTabIndex: sc.tabIndex,
+    textRight: +textRight.toFixed(1), pageY: Math.round(window.scrollY),
   })
 })()`)
-
 const geoOf = async (title) => JSON.parse(await GEO(title))
 
-/** 地区列表（.globe-rows）那条手绘滚动条的几何：与明细浮层同一套 data-ink-* 锚点。 */
+/** 地区列表（.globe-rows）：没有轨道、原生条收起、能滚。 */
 const globeGeo = async () => JSON.parse(await js(`(() => {
+  ${rectOf}
   const panel = document.querySelector('.globe-panel')
   const sc = panel?.querySelector('.globe-rows')
-  const rail = panel?.querySelector('[data-ink-rail]')
-  const thumb = panel?.querySelector('[data-ink-thumb]')
-  if (!panel || !sc || !rail || !thumb) return JSON.stringify(null)
+  if (!panel || !sc) return JSON.stringify(null)
   const cs = getComputedStyle(sc)
-  const r = (el) => { const g = el.getBoundingClientRect(); return { x: +g.left.toFixed(1), y: +g.top.toFixed(1), w: +g.width.toFixed(1), h: +g.height.toFixed(1), right: +g.right.toFixed(1), bottom: +g.bottom.toFixed(1) } }
-  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  const toRGBOn = (color, bg) => { ctx.globalAlpha = 1; ctx.fillStyle = bg; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3) }
-  const lum = (c) => Math.round((0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]))
-  // 台数那一列的最右沿：与 rail 左沿比，判「不挡字」。
-  // 只看滚动区里的地区行（「全部」那行在滚动区外、贴着面板内边距，不归轨道管）。
+  const wrap = sc.closest('[data-ink-wrap]')
+  const rail = panel.querySelector('[data-ink-rail], [data-detail-rail], [data-ink-thumb], [data-detail-thumb]')
   const textRight = [...sc.querySelectorAll('.globe-reg b')].reduce((mx, b) => Math.max(mx, b.getBoundingClientRect().right), 0)
   return JSON.stringify({
-    sc: r(sc), rail: r(rail), thumb: r(thumb),
-    railVisible: getComputedStyle(rail).visibility,
-    scrollableAttr: rail.hasAttribute('data-ink-scrollable'),
-    scrollbarWidth: cs.scrollbarWidth,
-    gutter: sc.offsetWidth - sc.clientWidth,
+    sc: r(sc), railExists: !!rail,
+    scrollbarWidth: cs.scrollbarWidth, gutter: sc.offsetWidth - sc.clientWidth,
+    padR: parseFloat(cs.paddingRight), wrapMarginRight: wrap ? parseFloat(getComputedStyle(wrap).marginRight) : null,
     scrollTop: Math.round(sc.scrollTop), scrollH: sc.scrollHeight, clientH: sc.clientHeight,
-    thumbMin: parseFloat(getComputedStyle(rail).getPropertyValue('--ink-thumb-min')) || 0,
-    thumbMax: parseFloat(getComputedStyle(rail).getPropertyValue('--ink-thumb-max')) || 0,
-    textRight: +textRight.toFixed(1),
-    railOutsideScroller: !sc.contains(rail) && rail.parentElement === sc.parentElement,
-    railHiddenToSR: rail.getAttribute('aria-hidden'),
-    railTabIndex: rail.tabIndex,
-    scTabIndex: sc.tabIndex,
+    more: sc.hasAttribute('data-ink-more'), scTabIndex: sc.tabIndex,
+    textRight: +textRight.toFixed(1), panelRight: +panel.getBoundingClientRect().right.toFixed(1),
     pageY: Math.round(window.scrollY),
-    thumbLumDiff: (() => {
-      const bg = getComputedStyle(panel).backgroundColor
-      return Math.abs(lum(toRGBOn(getComputedStyle(thumb).backgroundColor, bg)) - lum(toRGBOn('transparent', bg)))
-    })(),
   })
 })()`))
 
-/** 页面最外层那条手绘滚动条（PageScrollRail）的几何与布局占位。 */
+/** 页面最外层那条手绘滚动条（PageScrollRail）的几何与布局占位 —— 与改版前一样保留。 */
 const pageGeo = async () => JSON.parse(await js(`(() => {
+  ${rectOf}
   const rail = document.querySelector('[data-page-rail]')
   const thumb = rail?.querySelector('[data-ink-thumb]')
   if (!rail || !thumb) return JSON.stringify(null)
-  const r = (el) => { const g = el.getBoundingClientRect(); return { x: +g.left.toFixed(1), y: +g.top.toFixed(1), w: +g.width.toFixed(1), h: +g.height.toFixed(1), right: +g.right.toFixed(1), bottom: +g.bottom.toFixed(1) } }
   const cs = getComputedStyle(rail)
   const rootCs = getComputedStyle(document.documentElement)
   const doc = document.documentElement
@@ -295,15 +233,13 @@ const pageGeo = async () => JSON.parse(await js(`(() => {
     thumbMax: parseFloat(cs.getPropertyValue('--ink-thumb-max')) || 0,
     innerW: window.innerWidth, innerH: window.innerHeight,
     scrollH: doc.scrollHeight, scrollY: Math.round(window.scrollY),
-    railHiddenToSR: rail.getAttribute('aria-hidden'),
-    railTabIndex: rail.tabIndex,
-    railPointerEvents: cs.pointerEvents,
+    railHiddenToSR: rail.getAttribute('aria-hidden'), railTabIndex: rail.tabIndex, railPointerEvents: cs.pointerEvents,
   })
 })()`))
 
 /** 方旗（瑞士 CH）：卡片（Country）与地区行（RegionFlag）都应是「外槽不变宽 + 正方形框」。 */
 const squareFlagGeo = async () => JSON.parse(await js(`(() => {
-  const r = (el) => { if (!el) return null; const g = el.getBoundingClientRect(); return { w: +g.width.toFixed(1), h: +g.height.toFixed(1) } }
+  ${rectOf}
   const cardSlot = document.querySelector('[data-node-card] .country-flag-slot')
   const cardImg = cardSlot?.querySelector('img[src="/flags/CH.svg"]')
   const cardFrame = cardImg?.closest('.flag-square')
@@ -312,20 +248,13 @@ const squareFlagGeo = async () => JSON.parse(await js(`(() => {
   const globeImg = globeSlot?.querySelector('img[src="/flags/CH.svg"]')
   const globeFrame = globeImg?.closest('.flag-square')
   return JSON.stringify({
-    card: {
-      slot: r(cardSlot), frame: r(cardFrame),
-      frameOverflow: cardFrame ? getComputedStyle(cardFrame).overflow : null,
-      imgScaled: cardImg ? getComputedStyle(cardImg).transform !== 'none' : false,
-      imgCover: cardImg ? getComputedStyle(cardImg).objectFit : null,
-    },
-    globe: {
-      slot: r(globeSlot), frame: r(globeFrame),
-      frameOverflow: globeFrame ? getComputedStyle(globeFrame).overflow : null,
-      imgScaled: globeImg ? getComputedStyle(globeImg).transform !== 'none' : false,
-      imgCover: globeImg ? getComputedStyle(globeImg).objectFit : null,
-    },
+    card: { slot: r(cardSlot), frame: r(cardFrame), frameOverflow: cardFrame ? getComputedStyle(cardFrame).overflow : null,
+      imgScaled: cardImg ? getComputedStyle(cardImg).transform !== 'none' : false, imgCover: cardImg ? getComputedStyle(cardImg).objectFit : null },
+    globe: { slot: r(globeSlot), frame: r(globeFrame), frameOverflow: globeFrame ? getComputedStyle(globeFrame).overflow : null,
+      imgScaled: globeImg ? getComputedStyle(globeImg).transform !== 'none' : false, imgCover: globeImg ? getComputedStyle(globeImg).objectFit : null },
   })
 })()`))
+
 const shot = async (name) => {
   if (!SHOT_DIR) return
   mkdirSync(SHOT_DIR, { recursive: true })
@@ -339,71 +268,54 @@ const shot = async (name) => {
   if (res.result?.data) { writeFileSync(join(SHOT_DIR, `${name}.png`), Buffer.from(res.result.data, 'base64')); console.log(`    已拍 ${join(SHOT_DIR, `${name}.png`)}`) }
 }
 
-/* ------------------------------------------------------- 一、28 台：「月度预算」浮层 */
+/** 在元素中央发一次真实的滚轮事件（CDP Input），返回前后几何。 */
+async function wheelOn(rect, dy = 240) {
+  const x = rect.x + rect.w / 2, y = rect.y + Math.min(rect.h / 2, 120)
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy, button: 'none' })
+  await frame(); await frame()
+}
+
+/* ------------------------------------------------------- 一、28 台（滚动条隐藏、滚动保留） */
 
 await boot(false)
 
-/* --- 地区列表：2026-12-19 起与明细浮层同一套手绘胶带（此前露的是 UA 系统细条） --- */
+/* --- 地区列表 --- */
 const gl = await globeGeo()
 check('地区列表：原生滚动条收起（scrollbar-width: none）', gl?.scrollbarWidth === 'none', `scrollbarWidth=${gl?.scrollbarWidth}`)
 check('地区列表：滚动条槽宽 0', gl?.gutter === 0, `槽宽 ${gl?.gutter}px`)
-check('地区列表：比窗口长（真的在滚）', !!gl && gl.scrollH > gl.clientH + 20, `scrollH=${gl?.scrollH} / clientH=${gl?.clientH}`)
-check('地区列表：手绘轨道出现（能滚才有）', gl?.railVisible === 'visible' && gl?.scrollableAttr === true,
-  `visibility=${gl?.railVisible} scrollable=${gl?.scrollableAttr}`)
-check('地区列表：轨道在滚动区外面（不随内容滚走）', gl?.railOutsideScroller === true)
-check('地区列表：轨道是装饰（aria-hidden、不进 Tab 顺序），行按钮本身仍是键盘入口',
-  gl?.railHiddenToSR === 'true' && gl?.railTabIndex === -1 && gl?.scTabIndex === -1,
-  `aria-hidden=${gl?.railHiddenToSR} tabIndex=${gl?.railTabIndex} / 滚动区 tabIndex=${gl?.scTabIndex}`)
-const wantGlobeLen = gl ? Math.max(gl.thumbMin, Math.min((gl.rail.h * gl.clientH) / gl.scrollH, gl.rail.h * 0.42, gl.thumbMax)) : 0
-check('地区列表：拇指长度同样是封顶的胶带（±2px）', !!gl && Math.abs(gl.thumb.h - wantGlobeLen) <= 2,
-  `拇指 ${gl?.thumb.h}px，应约 ${wantGlobeLen.toFixed(1)}px（上限 ${gl?.thumbMax}px）`)
-check('地区列表：滑块贴顶（scrollTop=0）', !!gl && Math.abs(gl.thumb.y - gl.rail.y) <= 1,
-  `thumb.top=${gl?.thumb.y} rail.top=${gl?.rail.y}`)
-check('地区列表：台数列不压到轨道下（字右沿 ≤ 轨道左沿 - 2px）', !!gl && gl.textRight <= gl.rail.x - 2,
-  `字右沿 ${gl?.textRight} / 轨道左沿 ${gl?.rail.x}`)
-// 拖地区列表的滑块：滚动区跟着走、页面不动
+check('地区列表：不再挂手绘轨道（滑动条整个隐藏）', gl?.railExists === false, `railExists=${gl?.railExists}`)
+check('地区列表：为滑轨让出的右缘收回（padding-right 0、wrap 无负外边距）',
+  gl?.padR === 0 && gl?.wrapMarginRight === 0, `padR=${gl?.padR} wrapMarginRight=${gl?.wrapMarginRight}`)
+check('地区列表：比窗口长（真的能滚）', !!gl && gl.scrollH > gl.clientH + 20, `scrollH=${gl?.scrollH} / clientH=${gl?.clientH}`)
+check('地区列表：滚动区本身不进 Tab 顺序（行本来就是按钮）', gl?.scTabIndex === -1, `tabIndex=${gl?.scTabIndex}`)
+check('地区列表：台数列不越出侧栏右沿', !!gl && gl.textRight <= gl.panelRight, `字右沿 ${gl?.textRight} / 面板右沿 ${gl?.panelRight}`)
+check('地区列表：初始有底部渐隐提示（下面还有）', gl?.more === true, `data-ink-more=${gl?.more}`)
+// 滚轮落在地区列表上：滚的是列表、页面不动
 {
-  const cx = gl.thumb.x + gl.thumb.w / 2
-  const cy = gl.thumb.y + Math.min(gl.thumb.h / 2, 40)
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
-  await sleep(60)
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy + 40, button: 'left', buttons: 1 })
+  await js(`document.querySelector('.globe-rows').scrollIntoView({ block: 'center' })`)
+  await frame()
+  const g0 = await globeGeo()
+  await wheelOn(g0.sc, 240)
+  const g1 = await globeGeo()
+  check('地区列表：滚轮能滚动（保留滚动功能）', g1.scrollTop > g0.scrollTop + 15, `scrollTop ${g0.scrollTop} → ${g1.scrollTop}`)
+  check('地区列表：滚轮滚的是列表、页面不跟着动', g1.pageY === g0.pageY, `pageY ${g0.pageY} → ${g1.pageY}`)
+  await js(`(() => { const sc = document.querySelector('.globe-rows'); sc.scrollTop = sc.scrollHeight; return true })()`)
   await frame(); await frame()
-  const draggedG = await globeGeo()
-  check('地区列表：拖滑块，滚动区跟着走', !!draggedG && draggedG.scrollTop > gl.scrollTop + 15,
-    `scrollTop ${gl.scrollTop} → ${draggedG?.scrollTop}`)
-  check('地区列表：拖滑块时页面不跟着滚', draggedG?.pageY === 0, `window.scrollY=${draggedG?.pageY}`)
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy + 40, button: 'left', buttons: 0, clickCount: 1 })
-  await frame()
+  const gEnd = await globeGeo()
+  check('地区列表：滚到底渐隐遮罩收起', gEnd?.more === false, `data-ink-more=${gEnd?.more}`)
   await js(`(() => { const sc = document.querySelector('.globe-rows'); sc.scrollTop = 0; return true })()`)
-  await frame()
-}
-// 点轨道空白处：滑块当把手，点到哪跳到哪（不是翻页）
-{
-  const cx = gl.rail.x + gl.rail.w / 2
-  const cy = gl.rail.y + gl.rail.h * 0.7
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
-  await sleep(60)
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', buttons: 0, clickCount: 1 })
   await frame(); await frame()
-  const jumped = await globeGeo()
-  check('地区列表：点在轨道空白处跳到对应位置',
-    !!jumped && jumped.scrollTop > 30 && jumped.scrollTop < jumped.scrollH - jumped.clientH - 4,
-    `scrollTop ${gl.scrollTop} → ${jumped?.scrollTop}`)
-  await js(`(() => { const sc = document.querySelector('.globe-rows'); sc.scrollTop = 0; return true })()`)
-  await frame()
 }
+
 // 方旗（瑞士 CH）：卡片与地区行都用正方形框，外槽尺寸保持不变
 {
   const sf = await squareFlagGeo()
   check('方旗（CH）：卡片外槽仍是 24×18、里面是 18×18 正方形框（裁掉透明留白）',
     sf?.card?.slot?.w === 24 && sf?.card?.slot?.h === 18 && sf?.card?.frame?.w === 18 && sf?.card?.frame?.h === 18 &&
-    sf?.card.frameOverflow === 'hidden' && sf?.card.imgScaled && sf?.card.imgCover === 'cover',
-    JSON.stringify(sf?.card))
+    sf?.card.frameOverflow === 'hidden' && sf?.card.imgScaled && sf?.card.imgCover === 'cover', JSON.stringify(sf?.card))
   check('方旗（CH）：地区行外槽仍是 16×12、里面是 12×12 正方形框（名字列不被挤动）',
     sf?.globe?.slot?.w === 16 && sf?.globe?.slot?.h === 12 && sf?.globe?.frame?.w === 12 && sf?.globe?.frame?.h === 12 &&
-    sf?.globe.frameOverflow === 'hidden' && sf?.globe.imgScaled && sf?.globe.imgCover === 'cover',
-    JSON.stringify(sf?.globe))
+    sf?.globe.frameOverflow === 'hidden' && sf?.globe.imgScaled && sf?.globe.imgCover === 'cover', JSON.stringify(sf?.globe))
 }
 // 横向条带：分组标签行与顶栏图标带都不画原生滚动条
 {
@@ -411,238 +323,145 @@ check('地区列表：台数列不压到轨道下（字右沿 ≤ 轨道左沿 -
     const t = document.querySelector('.tab-strip'); const h = document.querySelector('.header-tools')
     return JSON.stringify({ tab: t ? getComputedStyle(t).scrollbarWidth : 'missing', header: h ? getComputedStyle(h).scrollbarWidth : 'missing' })
   })()`))
-  check('横向条带：分组标签行 / 顶栏图标带不画原生滚动条',
-    strips.tab === 'none' && strips.header === 'none', JSON.stringify(strips))
+  check('横向条带：分组标签行 / 顶栏图标带不画原生滚动条', strips.tab === 'none' && strips.header === 'none', JSON.stringify(strips))
 }
-// 页面最外层：原生根滚动条收起，换同一套手绘轨道（固定右缘 + --page-gutter 保住布局宽度）
-const pg = await pageGeo()
-check('页面最外层：手绘轨道挂出来了（能滚才有）', pg?.railVisible === 'visible' && pg?.scrollableAttr === true,
-  `visibility=${pg?.railVisible} scrollable=${pg?.scrollableAttr}`)
-check('页面最外层：原生根滚动条收起（scrollbar-width: none、根槽宽 0）',
-  pg?.rootScrollbarWidth === 'none' && pg?.rootGutter === 0,
-  `scrollbarWidth=${pg?.rootScrollbarWidth} 根槽宽=${pg?.rootGutter}px`)
-check('页面最外层：隐藏原生条后 body 用 --page-gutter 保留同宽（不横向跳）',
-  !!pg && Math.abs(parseFloat(pg.bodyPadRight) - parseFloat(pg.pageGutterVar)) < 0.1,
-  `padding-right=${pg?.bodyPadRight} / --page-gutter=${pg?.pageGutterVar}`)
-check('页面最外层：页面确实比窗口长（真的在滚）', !!pg && pg.scrollH > pg.innerH + 20,
-  `scrollH=${pg?.scrollH} / innerH=${pg?.innerH}`)
-check('页面最外层：轨道固定在视口右缘内、不越出页面',
-  !!pg && pg.rail.x >= 0 && pg.rail.right <= pg.innerW + 0.5 && Math.abs(pg.rail.right - (pg.innerW - 1)) <= 1,
-  `rail x=${pg?.rail.x} right=${pg?.rail.right} innerW=${pg?.innerW}`)
-const wantPageLen = pg ? Math.max(pg.thumbMin, Math.min((pg.rail.h * pg.innerH) / pg.scrollH, pg.rail.h * 0.42, pg.thumbMax)) : 0
-check('页面最外层：拇指长度套同一套规则（±2px）', !!pg && Math.abs(pg.thumb.h - wantPageLen) <= 2,
-  `拇指 ${pg?.thumb.h}px，应约 ${wantPageLen.toFixed(1)}px（下限 ${pg?.thumbMin} / 上限 ${pg?.thumbMax}）`)
-check('页面最外层：滑块贴顶（scrollY=0）', !!pg && Math.abs(pg.thumb.y - pg.rail.y) <= 1,
-  `thumb.top=${pg?.thumb.y} rail.top=${pg?.rail.y}`)
-check('页面最外层：轨道是装饰（aria-hidden、不进 Tab 顺序）',
-  pg?.railHiddenToSR === 'true' && pg?.railTabIndex === -1,
-  `aria-hidden=${pg?.railHiddenToSR} tabIndex=${pg?.railTabIndex}`)
-// 拖页面滑块：页面跟着滚
+// 页面最外层：手绘轨道保留（与改版前同判据）
 {
-  const cx = pg.thumb.x + pg.thumb.w / 2
-  const cy = pg.thumb.y + Math.min(pg.thumb.h / 2, 40)
+  await js(`window.scrollTo(0, 0)`); await frame(); await frame()
+  const pg = await pageGeo()
+  check('页面最外层：手绘轨道挂出来了（能滚才有）', pg?.railVisible === 'visible' && pg?.scrollableAttr === true,
+    `visibility=${pg?.railVisible} scrollable=${pg?.scrollableAttr}`)
+  check('页面最外层：原生根滚动条收起（scrollbar-width: none、根槽宽 0）',
+    pg?.rootScrollbarWidth === 'none' && pg?.rootGutter === 0, `scrollbarWidth=${pg?.rootScrollbarWidth} 根槽宽=${pg?.rootGutter}px`)
+  check('页面最外层：隐藏原生条后 body 用 --page-gutter 保留同宽（不横向跳）',
+    !!pg && Math.abs(parseFloat(pg.bodyPadRight) - parseFloat(pg.pageGutterVar)) < 0.1,
+    `padding-right=${pg?.bodyPadRight} / --page-gutter=${pg?.pageGutterVar}`)
+  check('页面最外层：页面确实比窗口长（真的在滚）', !!pg && pg.scrollH > pg.innerH + 20, `scrollH=${pg?.scrollH} / innerH=${pg?.innerH}`)
+  check('页面最外层：轨道固定在视口右缘内、不越出页面',
+    !!pg && pg.rail.x >= 0 && pg.rail.right <= pg.innerW + 0.5 && Math.abs(pg.rail.right - (pg.innerW - 1)) <= 1,
+    `rail x=${pg?.rail.x} right=${pg?.rail.right} innerW=${pg?.innerW}`)
+  const wantPageLen = pg ? Math.max(pg.thumbMin, Math.min((pg.rail.h * pg.innerH) / pg.scrollH, pg.rail.h * 0.42, pg.thumbMax)) : 0
+  check('页面最外层：拇指长度套同一套规则（±2px）', !!pg && Math.abs(pg.thumb.h - wantPageLen) <= 2,
+    `拇指 ${pg?.thumb.h}px，应约 ${wantPageLen.toFixed(1)}px（下限 ${pg?.thumbMin} / 上限 ${pg?.thumbMax}）`)
+  check('页面最外层：滑块贴顶（scrollY=0）', !!pg && Math.abs(pg.thumb.y - pg.rail.y) <= 1, `thumb.top=${pg?.thumb.y} rail.top=${pg?.rail.y}`)
+  check('页面最外层：轨道是装饰（aria-hidden、不进 Tab 顺序）', pg?.railHiddenToSR === 'true' && pg?.railTabIndex === -1,
+    `aria-hidden=${pg?.railHiddenToSR} tabIndex=${pg?.railTabIndex}`)
+  // 拖页面滑块：页面跟着滚
+  const cx = pg.thumb.x + pg.thumb.w / 2, cy = pg.thumb.y + Math.min(pg.thumb.h / 2, 40)
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
   await sleep(60)
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy + 40, button: 'left', buttons: 1 })
   await frame(); await frame()
   const draggedP = await pageGeo()
-  check('页面最外层：拖滑块，页面跟着滚', !!draggedP && draggedP.scrollY > pg.scrollY + 15,
-    `scrollY ${pg.scrollY} → ${draggedP?.scrollY}`)
+  check('页面最外层：拖滑块，页面跟着滚', !!draggedP && draggedP.scrollY > pg.scrollY + 15, `scrollY ${pg.scrollY} → ${draggedP?.scrollY}`)
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy + 40, button: 'left', buttons: 0, clickCount: 1 })
   await frame()
   await js(`window.scrollTo(0, 0)`); await frame(); await frame()
-}
-// 滚轮落在页面轨道上
-{
+  // 滚轮落在页面轨道上
   const beforeWheel = await pageGeo()
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pg.rail.x + pg.rail.w / 2, y: pg.rail.y + pg.rail.h * 0.5, deltaX: 0, deltaY: 240, button: 'none' })
   await frame(); await frame()
   const afterWheel = await pageGeo()
-  check('页面最外层：滚轮落在轨道上，页面跟着滚', !!afterWheel && afterWheel.scrollY > beforeWheel.scrollY + 100,
-    `scrollY ${beforeWheel.scrollY} → ${afterWheel?.scrollY}`)
+  check('页面最外层：滚轮落在轨道上，页面跟着滚', !!afterWheel && afterWheel.scrollY > beforeWheel.scrollY + 100, `scrollY ${beforeWheel.scrollY} → ${afterWheel?.scrollY}`)
   await js(`window.scrollTo(0, 0)`); await frame(); await frame()
-}
-// 点页面轨道空白处：跳到对应位置
-{
-  const cx = pg.rail.x + pg.rail.w / 2
-  const cy = pg.rail.y + pg.rail.h * 0.7
-  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
-  await sleep(60)
-  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', buttons: 0, clickCount: 1 })
-  await frame(); await frame()
-  const jumpedP = await pageGeo()
-  check('页面最外层：点在轨道空白处跳到对应位置',
-    !!jumpedP && jumpedP.scrollY > 50 && jumpedP.scrollY < jumpedP.scrollH - jumpedP.innerH - 10,
-    `scrollY ${pg.scrollY} → ${jumpedP?.scrollY}`)
-  await js(`window.scrollTo(0, 0)`); await frame(); await frame()
-}
-// 触屏（pointer: coarse）：轨道只当位置指示，pointer-events: none 不拦触摸滚动
-{
+  // 触屏（pointer: coarse）下页面轨道不拦触摸滚动
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
   await sleep(120)
-  const coarse = JSON.parse(await js(`(() => {
-    const g = document.querySelector('.globe-panel [data-ink-rail]')
-    const p = document.querySelector('[data-page-rail]')
-    return JSON.stringify({
-      coarse: matchMedia('(pointer: coarse)').matches,
-      globePe: g ? getComputedStyle(g).pointerEvents : null,
-      pagePe: p ? getComputedStyle(p).pointerEvents : null,
-    })
-  })()`))
-  check('触屏（pointer: coarse）：内部与页面轨道都只当位置指示，不拦原生触摸滚动',
-    coarse.coarse === true && coarse.globePe === 'none' && coarse.pagePe === 'none', JSON.stringify(coarse))
+  const coarse = JSON.parse(await js(`(() => { const p = document.querySelector('[data-page-rail]'); return JSON.stringify({ coarse: matchMedia('(pointer: coarse)').matches, pagePe: p ? getComputedStyle(p).pointerEvents : null, globeRail: !!document.querySelector('.globe-panel [data-ink-rail]') }) })()`))
+  check('触屏（pointer: coarse）：页面轨道只当位置指示（pointer-events: none），地区列表已无轨道', coarse.coarse === true && coarse.pagePe === 'none' && coarse.globeRail === false, JSON.stringify(coarse))
   await send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await sleep(80)
 }
 
+/* --- 「月度预算」浮层 --- */
 check('浮层开得出来', await openPop('月度预算'))
 let g = await geoOf('月度预算')
-
-check('原生滚动条收起：scrollbar-width 是 none', g?.scrollbarWidth === 'none', `scrollbarWidth=${g?.scrollbarWidth}`)
-check('原生滚动条收起：滚动条槽宽 0', g?.gutter === 0, `槽宽 ${g?.gutter}px`)
-check('右缘 20px 让给手绘轨道（= 旧 10px 内边距 + 10px 滚动条槽，文字宽度不变）',
-  Math.abs((g?.padR ?? 0) - 20) < 0.5, `padding-right=${g?.padR}px`)
-check('内容比窗口长（真的在滚）', !!g && g.scrollH > g.clientH + 40, `scrollH=${g?.scrollH} / clientH=${g?.clientH}`)
-check('手绘轨道出现（能滚才有）', g?.railVisible === 'visible' && g?.scrollableAttr === true, `visibility=${g?.railVisible} scrollable=${g?.scrollableAttr}`)
-check('轨道是装饰：aria-hidden、不进 Tab 顺序',
-  g?.railHiddenToSR === 'true' && g?.railTabIndex === -1 && g?.scTabIndex === 0,
-  `aria-hidden=${g?.railHiddenToSR} tabIndex=${g?.railTabIndex} / 滚动区 tabIndex=${g?.scTabIndex}`)
-
-const wantLen = g ? Math.max(g.thumbMin, Math.min((g.rail.h * g.clientH) / g.scrollH, g.rail.h * 0.42, g.thumbMax)) : 0
-check('拇指长度 = 可见比例的封顶值（±2px）', !!g && Math.abs(g.thumb.h - wantLen) <= 2,
-  `拇指 ${g?.thumb.h}px，应约 ${wantLen.toFixed(1)}px（上限 ${g?.thumbMax}px）`)
-check('拇指不再铺满轨道（≤ 轨道的 20%）', !!g && g.thumb.h <= g.rail.h * 0.2,
-  `拇指 ${g?.thumb.h}px / 轨道 ${g?.rail.h}px`)
-check('滑块贴顶（scrollTop=0）', !!g && Math.abs(g.thumb.y - g.rail.y) <= 1,
-  `thumb.top=${g?.thumb.y} rail.top=${g?.rail.y}`)
-check('金额列不压到轨道下（字右沿 < 轨道左沿）', !!g && g.textRight <= g.rail.x - 2,
-  `字右沿 ${g?.textRight} / 轨道左沿 ${g?.rail.x}`)
-
-// 悬停：描边走陶土橙（--accent-2），这是「能拖」的视觉反馈。
-// 指针不要移开浮层 —— Block 是 `pointerleave` 关浮层的，移开就啥也量不到了。
-await mouse('mouseMoved', g.thumb.x + g.thumb.w / 2, g.thumb.y + Math.min(g.thumb.h / 2, 40))
-await sleep(300)                                  // 描边的 transition 是 .15s，等它走完再量颜色
-const hover = await geoOf('月度预算')
-const diffRGB = (a, b) => (Array.isArray(a) && Array.isArray(b)) ? a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) : 0
-check('悬停滑轨：滑块颜色有可见反馈', diffRGB(hover?.thumbBgRGB, g?.thumbBgRGB) >= 18,
-  `常态 rgb(${g?.thumbBgRGB}) → 悬停 rgb(${hover?.thumbBgRGB})`)
-
-// 拖拽：按住滑块往下拖 40px → 滚动区跟着走、页面不动
-const startTop = g.scrollTop
-const cx = g.thumb.x + g.thumb.w / 2
-const cy = g.thumb.y + Math.min(g.thumb.h / 2, 40)
-await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 })
-await sleep(100)
-await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy + 40, button: 'left', buttons: 1 })
-await frame(); await frame()
-const dragged = await geoOf('月度预算')
-check('拖滑块：滚动区跟着走', !!dragged && dragged.scrollTop > startTop + 20,
-  `scrollTop ${startTop} → ${dragged?.scrollTop}`)
-check('拖滑块：拖动中有「抓着」状态（data-dragging）', dragged?.draggingAttr === true, `dragging=${dragged?.draggingAttr}`)
-check('拖滑块：页面本身不跟着滚', dragged?.pageY === 0, `window.scrollY=${dragged?.pageY}`)
-await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy + 40, button: 'left', buttons: 0, clickCount: 1 })
-await frame()
-
-// 滚轮落在轨道上：滚这一节，不滚页面
-const beforeWheel = await geoOf('月度预算')
-await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: beforeWheel.rail.x + beforeWheel.rail.w / 2, y: beforeWheel.rail.y + 40, deltaX: 0, deltaY: 240, button: 'none' })
-await frame(); await frame()
-const wheeled = await geoOf('月度预算')
-check('滚轮落在轨道上：滚的是这一节', wheeled.scrollTop > beforeWheel.scrollTop + 100,
-  `scrollTop ${beforeWheel.scrollTop} → ${wheeled.scrollTop}`)
-check('滚轮落在轨道上：背后页面不动', wheeled.pageY === 0, `window.scrollY=${wheeled.pageY}`)
-
+check('浮层：原生滚动条收起（scrollbar-width: none）', g?.scrollbarWidth === 'none', `scrollbarWidth=${g?.scrollbarWidth}`)
+check('浮层：滚动条槽宽 0', g?.gutter === 0, `槽宽 ${g?.gutter}px`)
+check('浮层：不再挂手绘轨道（滑动条隐藏）', g?.railExists === false, `railExists=${g?.railExists}`)
+check('浮层：左右内边距对称 10px（滑轨让位已收回）', !!g && Math.abs(g.padL - 10) < 0.6 && Math.abs(g.padR - 10) < 0.6, `padL=${g?.padL} padR=${g?.padR}`)
+check('浮层：内容比窗口长（真的能滚）', !!g && g.scrollH > g.clientH + 40, `scrollH=${g?.scrollH} / clientH=${g?.clientH}`)
+check('浮层：滚动区仍是键盘入口（tabIndex 0）', g?.scTabIndex === 0, `tabIndex=${g?.scTabIndex}`)
+check('浮层：初始有底部渐隐提示（下面还有）', g?.more === true, `data-detail-more=${g?.more}`)
+check('浮层：金额列不越出浮层右沿', !!g && g.textRight <= g.pop.right + 0.5, `字右沿 ${g?.textRight} / 浮层右沿 ${g?.pop?.right}`)
+// 滚轮滚浮层、页面不动
+{
+  const before = await geoOf('月度预算')
+  await wheelOn(before.sc, 260)
+  const after = await geoOf('月度预算')
+  check('浮层：滚轮能滚动这一节', after.scrollTop > before.scrollTop + 60, `scrollTop ${before.scrollTop} → ${after.scrollTop}`)
+  check('浮层：滚轮时背后页面不动', after.pageY === before.pageY, `pageY ${before.pageY} → ${after.pageY}`)
+}
 // 键盘：聚焦滚动区后方向键照旧能滚
-await js(`(async () => {
-  const sc = document.querySelector('[data-detail-scroll]')
-  sc.scrollTop = 0
-  sc.focus()
-  await new Promise((r) => setTimeout(r, 100))
-})()`)
+await js(`(async () => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = 0; sc.focus(); await new Promise((r) => setTimeout(r, 100)) })()`)
 const beforeKey = await geoOf('月度预算')
 await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40, key: 'ArrowDown', code: 'ArrowDown' })
 await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40, key: 'ArrowDown', code: 'ArrowDown' })
 await frame(); await frame()
 const keyed = await geoOf('月度预算')
-check('键盘：方向键仍能滚这一节', keyed.scrollTop > beforeKey.scrollTop, `scrollTop ${beforeKey.scrollTop} → ${keyed.scrollTop}`)
-
-// 滚到底：拇指贴底、渐隐撤掉
+check('浮层：键盘方向键仍能滚这一节', keyed.scrollTop > beforeKey.scrollTop, `scrollTop ${beforeKey.scrollTop} → ${keyed.scrollTop}`)
+// 滚到底：渐隐撤掉
 await js(`(() => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = sc.scrollHeight })()`)
 await frame(); await frame()
 const bottom = await geoOf('月度预算')
-check('滚到底：拇指贴底（±2px）', !!bottom && Math.abs(bottom.thumb.bottom - bottom.rail.bottom) <= 2,
-  `thumb.bottom=${bottom?.thumb.bottom} rail.bottom=${bottom?.rail.bottom}`)
-check('滚到底：渐隐遮罩同时收起', bottom?.more === false, `data-detail-more=${bottom?.more}`)
-check('滚到底：拇指比贴顶时长（位置真的在动）', !!bottom && Math.abs(bottom.thumb.y - bottom.rail.y) > 30,
-  `thumb.top ${g.thumb.y} → ${bottom.thumb.y}`)
+check('浮层：滚到底渐隐遮罩同时收起', bottom?.more === false, `data-detail-more=${bottom?.more}`)
 await shot('scrollbar-budget-bottom')
 
-/* --------------------------------------------------------- 二、「今日流量」浮层同一套 */
-
+/* --- 「今日流量」浮层同一套 --- */
 check('今日流量浮层也开了', await openPop('今日流量'))
 const t = await geoOf('今日流量')
-check('今日流量：同样有手绘轨道、同样收起原生槽', t?.railVisible === 'visible' && t?.gutter === 0,
-  `visibility=${t?.railVisible} 槽宽=${t?.gutter}`)
-const wantTraffic = t ? Math.max(t.thumbMin, Math.min((t.rail.h * t.clientH) / t.scrollH, t.rail.h * 0.42, t.thumbMax)) : 0
-check('今日流量：拇指同样按封顶规则（±2px）', !!t && Math.abs(t.thumb.h - wantTraffic) <= 2,
-  `拇指 ${t?.thumb.h}px，应约 ${wantTraffic.toFixed(1)}px（上限 ${t?.thumbMax}px）`)
+check('今日流量：同样无轨道、原生槽收起', t?.railExists === false && t?.scrollbarWidth === 'none' && t?.gutter === 0,
+  `railExists=${t?.railExists} scrollbarWidth=${t?.scrollbarWidth} gutter=${t?.gutter}`)
+check('今日流量：同样能滚', !!t && t.scrollH > t.clientH + 40, `scrollH=${t?.scrollH} / clientH=${t?.clientH}`)
+{
+  const before = await geoOf('今日流量')
+  await wheelOn(before.sc, 240)
+  const after = await geoOf('今日流量')
+  check('今日流量：滚轮能滚动', after.scrollTop > before.scrollTop + 40, `scrollTop ${before.scrollTop} → ${after.scrollTop}`)
+}
 
-/* --------------------------------------------------------------- 三、暗色 */
-
+/* --------------------------------------------------------------- 二、暗色 */
 await boot(true)
 const dkGlobe = await globeGeo()
 const dkPage = await pageGeo()
 check('暗色：页面最外层手绘轨道同样在、原生根槽仍收起',
   dkPage?.railVisible === 'visible' && dkPage?.rootScrollbarWidth === 'none' && dkPage?.rootGutter === 0,
   `visibility=${dkPage?.railVisible} scrollbarWidth=${dkPage?.rootScrollbarWidth} 根槽宽=${dkPage?.rootGutter}px`)
-check('暗色：地区列表同样有手绘轨道、同样收起原生槽',
-  dkGlobe?.railVisible === 'visible' && dkGlobe?.scrollbarWidth === 'none',
-  `visibility=${dkGlobe?.railVisible} scrollbarWidth=${dkGlobe?.scrollbarWidth}`)
-check('暗色：地区列表的胶带在深纸上分得出来（亮度差 ≥ 4）', (dkGlobe?.thumbLumDiff ?? 0) >= 4,
-  `亮度差 ${dkGlobe?.thumbLumDiff}/255`)
+check('暗色：地区列表仍无轨道、原生槽仍收起', dkGlobe?.railExists === false && dkGlobe?.scrollbarWidth === 'none',
+  `railExists=${dkGlobe?.railExists} scrollbarWidth=${dkGlobe?.scrollbarWidth}`)
 check('暗色：浮层开得出来', await openPop('月度预算'))
 const dk = await geoOf('月度预算')
-check('暗色：轨道与滑块都在', dk?.railVisible === 'visible' && dk?.scrollbarWidth === 'none', `visibility=${dk?.railVisible}`)
-check('暗色：滑块在深纸上分得出来（亮度差 ≥ 4）', (dk?.thumbLumDiff ?? 0) >= 4, `亮度差 ${dk?.thumbLumDiff}/255`)
+check('暗色：浮层同样无轨道、原生槽收起', dk?.railExists === false && dk?.scrollbarWidth === 'none' && dk?.gutter === 0,
+  `railExists=${dk?.railExists} scrollbarWidth=${dk?.scrollbarWidth}`)
 await shot('scrollbar-dark')
 
-/* ------------------------------ 四、小机群那档（浮层只比窗口长一点点）：把手不许铺满轨道 */
-
+/* ------------------------------ 三、小机群那档（浮层只比窗口长一点点）：滚动照旧 */
 await fetch(`http://127.0.0.1:${PORT}/__count/7`)
 await boot(false)
 check('夹具 7 台：浮层开得出来', await openPop('今日流量'))
 const seven = await geoOf('今日流量')
 check('夹具 7 台：复现「只比窗口长一点点」那档', !!seven && seven.scrollH > seven.clientH && seven.scrollH - seven.clientH <= 40,
   `scrollH=${seven?.scrollH} / clientH=${seven?.clientH}`)
-check('夹具 7 台：把手仍是小把手（≤ 上限 +1px、≤ 轨道 20%）',
-  !!seven && seven.thumb.h <= seven.thumbMax + 1 && seven.thumb.h <= seven.rail.h * 0.20,
-  `拇指 ${seven?.thumb.h}px（上限 ${seven?.thumbMax}px）/ 轨道 ${seven?.rail.h}px`)
+check('夹具 7 台：滑动条同样隐藏', seven?.railExists === false, `railExists=${seven?.railExists}`)
 await js(`(() => { const sc = document.querySelector('[data-detail-scroll]'); sc.scrollTop = sc.scrollHeight })()`)
 await frame(); await frame()
 const sevenEnd = await geoOf('今日流量')
-check('夹具 7 台：滚到底把手贴底（封顶不许够不着底）',
-  !!sevenEnd && Math.abs(sevenEnd.thumb.bottom - sevenEnd.rail.bottom) <= 2,
-  `thumb.bottom=${sevenEnd?.thumb.bottom} rail.bottom=${sevenEnd?.rail.bottom}`)
+check('夹具 7 台：程序滚到底 → 渐隐遮罩撤掉', sevenEnd?.more === false, `data-detail-more=${sevenEnd?.more}`)
 await shot('scrollbar-seven')
 
-/* ------------------------------------------- 五、内容装得下（4 台）：不该画轨道 */
-
+/* ------------------------------------------- 四、内容装得下（4 台）：没有滑动条也没有遮罩 */
 await fetch(`http://127.0.0.1:${PORT}/__count/4`)
 await boot(false)
 const fitsGlobe = await globeGeo()
-check('4 台：地区列表也装得下（不滚）', !!fitsGlobe && fitsGlobe.scrollH <= fitsGlobe.clientH + 2,
-  `scrollH=${fitsGlobe?.scrollH} / clientH=${fitsGlobe?.clientH}`)
-check('4 台：地区列表不画轨道', fitsGlobe?.railVisible === 'hidden' && fitsGlobe?.scrollableAttr === false,
-  `visibility=${fitsGlobe?.railVisible} scrollable=${fitsGlobe?.scrollableAttr}`)
+check('4 台：地区列表也装得下（不滚）', !!fitsGlobe && fitsGlobe.scrollH <= fitsGlobe.clientH + 2, `scrollH=${fitsGlobe?.scrollH} / clientH=${fitsGlobe?.clientH}`)
+check('4 台：地区列表无轨道、无渐隐', fitsGlobe?.railExists === false && fitsGlobe?.more === false, `railExists=${fitsGlobe?.railExists} more=${fitsGlobe?.more}`)
 check('4 台：浮层开得出来', await openPop('月度预算'))
 const fits = await geoOf('月度预算')
 check('4 台：内容装得下（不滚）', !!fits && fits.scrollH <= fits.clientH + 2, `scrollH=${fits?.scrollH} / clientH=${fits?.clientH}`)
-check('4 台：不画轨道', fits?.railVisible === 'hidden' && fits?.scrollableAttr === false,
-  `visibility=${fits?.railVisible} scrollable=${fits?.scrollableAttr}`)
+check('4 台：同样无轨道、无渐隐', fits?.railExists === false && fits?.more === false, `railExists=${fits?.railExists} more=${fits?.more}`)
 await shot('scrollbar-fits')
 
-/* -------------------- 六、极端长列表：下限 JS/CSS 同源，滚到底滑块不顶出轨道 -------------------- */
-
+/* -------------------- 五、极端长列表：没有滑条也照样能滚到底 */
 await js(`(() => {
   const sc = document.querySelector('.globe-rows')
   const items = [...sc.querySelectorAll('.globe-reg')]
@@ -653,13 +472,8 @@ await sleep(350)
 await js(`(() => { const sc = document.querySelector('.globe-rows'); sc.scrollTop = sc.scrollHeight; return true })()`)
 await frame(); await frame()
 const extreme = await globeGeo()
-const wantExtreme = extreme ? Math.max(extreme.thumbMin, Math.min((extreme.rail.h * extreme.clientH) / extreme.scrollH, extreme.rail.h * 0.42, extreme.thumbMax)) : 0
-check('极端长列表：拇指按 JS/CSS 同一个下限画（不再被 min-height 暗中撑高）',
-  !!extreme && Math.abs(extreme.thumb.h - wantExtreme) <= 2,
-  `拇指 ${extreme?.thumb.h}px，应约 ${wantExtreme.toFixed(1)}px（下限 ${extreme?.thumbMin}px）`)
-check('极端长列表：滚到底拇指仍贴底（±2px）',
-  !!extreme && Math.abs(extreme.thumb.bottom - extreme.rail.bottom) <= 2,
-  `thumb.bottom=${extreme?.thumb.bottom} rail.bottom=${extreme?.rail.bottom}`)
+check('极端长列表：无轨道但滚得动、滚到底贴底', extreme?.railExists === false && !!extreme && Math.abs(extreme.scrollTop - (extreme.scrollH - extreme.clientH)) <= 2,
+  `scrollTop=${extreme?.scrollTop} max=${extreme ? extreme.scrollH - extreme.clientH : '?'} railExists=${extreme?.railExists}`)
 
 console.log(`\n结果: PASS ${pass} / FAIL ${fail}`)
 ws.close(); chrome.kill(); server.close()

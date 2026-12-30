@@ -847,7 +847,6 @@
    （判据见 verify_scrollbar）。 */
 .globe-rows-wrap {
   grid-column: 1 / -1;
-  margin-right: calc(-1 * var(--ink-rail-reach));
 }
 .globe-rows {
   display: grid;
@@ -855,7 +854,8 @@
   align-content: start;
   gap: 8px 18px;
   max-height: 200px;
-  padding-right: calc(var(--ink-rail-reach) + 2px);   /* 给右侧 .ink-rail 让位（净宽只少 2px） */
+  /* ★2026-12-31 站长要求：地区列表的滑动条隐藏（保留滚动）—— 不再给轨道让位，台数列
+     直接收到侧栏右内边距。底部渐隐仍留着当「下面还有」的提示。 */
   /* 底部渐隐 + 14px 垫片：滚到底时渐隐盖的是垫片、最后一行完整；没滚到底时
      半截行是渐隐的（读起来像「下面还有」而不是「被切掉了」）。 */
   padding-bottom: 14px;
@@ -1122,7 +1122,11 @@
    让给手绘轨道，文字宽度一个像素都不变 —— 15rem 的预算浮层里金额列本来就贴着这条线，
    宽一格就会把 `≈¥2,803.13` 挤成省略号（verify_summary / measure_budget 都盯着）。
    地区列表的轨道位在 `.globe-rows-wrap` 那段（负右外边距 + 滚动区 padding-right，
-   净宽只少 2px）。 */
+   净宽只少 2px）。
+   ★2026-12-31：站长要求两枚明细浮层与地区列表的滑动条**隐藏**（保留滚动）——这三处
+   `InkScroll` 改传 `rail={false}`：手绘轨不挂载、原生条仍收起（`scrollbar-width: none`），
+   上面那两处为轨道让出的宽度也收回（`.detail-scroll` 回 `px-2.5`；`.globe-rows-wrap`
+   的负外边距与 `.globe-rows` 的 padding-right 删除）。页面最外层（PageScrollRail）保留。 */
 .ink-scroll-wrap {
   position: relative;
   display: flex;
@@ -1138,10 +1142,8 @@
   scrollbar-color: auto;            /* 同上：别继承外来的 scrollbar-color */
 }
 .ink-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.detail-scroll {
-  /* = 原来的 10px 内边距 + 10px 滚动条槽；轨道占 reach，另留 5px 与金额列隔开。 */
-  padding-right: calc(var(--ink-rail-reach) + 5px);
-}
+/* ★2026-12-31：两枚明细浮层的滑动条隐藏（保留滚动），右缘不再为轨道让位 —— 回到
+   DetailScroll 自带的 px-2.5，左右各 10px 对称。 */
 /* 轨道：14px 宽，整段落在纸面内侧（right: 1px，不压墨线边）。
    --ink-thumb-max 是滑块的长度上限（由 InkScroll.tsx 读走）：只有七八项的小站里滚动区
    只比窗口长一点点，按比例算出来的滑块会顶满整条轨道 —— 封顶之后它才始终是「一截胶带」。

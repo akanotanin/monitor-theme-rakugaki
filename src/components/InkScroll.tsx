@@ -41,6 +41,13 @@ export type InkScrollProps = {
   label?: string
   /** 是否同时挂上明细浮层原来的 `data-detail-*` 锚点（旧护栏沿用）。 */
   detailAnchors?: boolean
+  /**
+   * 要不要画那条手绘轨道（虚线墨轨 + 和纸胶带滑块）。默认 true。
+   * 给 false 时整条轨道不挂载：原生滚动条仍收起（`scrollbar-width: none`），滚动照旧
+   * 走原生滚轮 / 触屏 / 键盘，只是不再有可见的滑条（2026-12-31 站长要求：两个明细浮层
+   * 与地区列表的滑动条隐藏、保留滚动功能；页面最外层那条不受影响）。
+   */
+  rail?: boolean
 }
 
 /**
@@ -66,7 +73,7 @@ export function paintInkThumb(rail: HTMLElement, thumb: HTMLElement, viewH: numb
   thumb.style.transform = `translateY(${top}px)`
 }
 
-export function InkScroll({ children, scrollClassName = "", wrapClassName = "", label, detailAnchors = false }: InkScrollProps) {
+export function InkScroll({ children, scrollClassName = "", wrapClassName = "", label, detailAnchors = false, rail: showRail = true }: InkScrollProps) {
   const ref = useRef<HTMLSpanElement | null>(null)
   const railRef = useRef<HTMLSpanElement | null>(null)
   const thumbRef = useRef<HTMLSpanElement | null>(null)
@@ -83,9 +90,9 @@ export function InkScroll({ children, scrollClassName = "", wrapClassName = "", 
    */
   const paint = useCallback(() => {
     const el = ref.current
+    if (!el) return
     const rail = railRef.current
     const thumb = thumbRef.current
-    if (!el || !rail || !thumb) return
     const viewH = el.clientHeight
     const room = el.scrollHeight - viewH
     const can = room > 2
@@ -94,7 +101,7 @@ export function InkScroll({ children, scrollClassName = "", wrapClassName = "", 
       const next = room - el.scrollTop > 4
       return was === next ? was : next
     })
-    if (!can) return
+    if (!can || !rail || !thumb) return
     paintInkThumb(rail, thumb, viewH, el.scrollHeight, el.scrollTop)
   }, [])
 
@@ -207,7 +214,7 @@ export function InkScroll({ children, scrollClassName = "", wrapClassName = "", 
         {children}
       </span>
       {/* 手绘滑块：装饰 + 拖拽把手（读屏与 Tab 都不进，滚动本身由上面那节负责）。 */}
-      <span
+      {showRail && <span
         ref={railRef}
         aria-hidden="true"
         data-ink-rail=""
@@ -223,7 +230,7 @@ export function InkScroll({ children, scrollClassName = "", wrapClassName = "", 
       >
         <span className="ink-rail-track" />
         <span ref={thumbRef} data-ink-thumb="" {...(detail?.thumb ?? {})} className="ink-thumb" />
-      </span>
+      </span>}
     </span>
   )
 }
