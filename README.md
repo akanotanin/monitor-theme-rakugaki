@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="preview.png"><img src="preview.png?v=6" width="880" alt="rakugaki · 手绘纸感的极简探针主题"></a>
+  <a href="preview.png"><img src="preview.png?v=7" width="880" alt="rakugaki · 手绘纸感的极简探针主题"></a>
 </p>
 
 源码基于上游默认主题 `monitor-theme-default` v1.1.0 改造，国旗、图标与字体都随包自带。
